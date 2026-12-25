@@ -4,6 +4,19 @@ function createNotes({esc,btn,toast}) {
  const $=s=>document.querySelector(s), overlay=$('#noteLayer'), viewer=$('#photoLayer');
  let database=null, mounted=null, dialog=null, preview=null;
  const maximum=6;
+ const enabled=()=>!!(window.community&&window.community.enabled());
+ const shareLabels={pending:'公开待确认',withdrawing:'待撤回'};
+ function visibility(){
+  if(!window.community||typeof window.community.pending!=='function')return enabled()?'已公开':'可见性待确认';
+  if(window.community.pending())return enabled()?'公开待确认':'隐藏待确认';
+  return enabled()?'已公开':'已隐藏';
+ }
+ window.addEventListener('communityStatus',()=>{
+  if(!mounted||!mounted.unlocked)return;
+  if(!enabled())clearPeers(mounted);
+  else if(!mounted.peers)mountPeers(mounted);
+  for(const badge of mounted.target.querySelectorAll('.shareState.published'))badge.textContent=visibility();
+ });
  function open(){
   if(database)return database;
   database=new Promise((resolve,reject)=>{
@@ -54,20 +67,34 @@ function createNotes({esc,btn,toast}) {
   return `${d.getFullYear()}.${two(d.getMonth()+1)}.${two(d.getDate())}　${two(d.getHours())}:${two(d.getMinutes())}`;
  }
  function markup(){
-  return '<section class="qNotes" id="qNotes" aria-label="本题笔记"></section>';
+  return '<section class="qNotes" id="qNotes" aria-label="本题笔记"></section><section id="peerNotes" aria-label="他人的笔记" hidden></section>';
  }
  function blank(){
   return btn('note:new',icon('notebook',20)+'<b>记笔记</b><span>文字 / 图片</span>'+icon('next',15),'noteEntry');
  }
  function clear(){
-  if(mounted){release(mounted.urls);mounted=null}
+  const state=mounted;
+  if(!state)return;
+  mounted=null;
+  release(state.urls);
+  clearPeers(state);
+ }
+ function clearPeers(state){
+  if(state.peers){
+   release(state.peerUrls);
+   state.peers.hidden=true;state.peers.textContent='';
+   state.peers=null;state.others=[];
+   state.service.clearQuestion();
+  }
  }
  function entry(note,state){
   const pictures=note.photos.map((blob,i)=>{
    const src=photoLink(blob,state.urls);
    return btn('note:photo:'+note.id+':'+i,`<img loading="lazy" src="${src}" alt="查看笔记图片 ${i+1}">`,'noteThumb');
   }).join('');
-  return `<article class="noteItem"><div class="noteByline"><time>${stamp(note.at)}</time>${btn('note:edit:'+note.id,icon('edit',15)+'编辑','noteEdit')}</div>
+  const status=note.share==='public'?visibility():shareLabels[note.share]||(window.community?'仅本机':'');
+  const badge=status?'<span class="shareState '+(note.share==='public'?'published':note.share?'pending':'')+'">'+esc(status)+'</span>':'';
+  return `<article class="noteItem"><div class="noteByline"><time>${stamp(note.at)}</time>${badge}${btn('note:edit:'+note.id,icon('edit',15)+'编辑','noteEdit')}</div>
   ${note.text?`<div class="noteCopy">${esc(note.text)}</div>`:''}
   ${pictures?`<div class="notePhotos">${pictures}</div>`:''}</article>`;
  }
@@ -79,7 +106,10 @@ function createNotes({esc,btn,toast}) {
   mounted={target,qid,unlocked,exam,urls:[],list:[]};
   // 未作答时不发起读取，不挂载旧图片、摘要或笔记数量。
   target.innerHTML=blank();
-  if(unlocked)refresh(mounted);
+  if(unlocked){
+   refresh(mounted);
+   if(enabled())mountPeers(mounted);
+  }
  }
  async function refresh(state){
   if(!state||state!==mounted||!state.unlocked)return;
@@ -95,8 +125,169 @@ function createNotes({esc,btn,toast}) {
    if(state===mounted&&state.target.isConnected)state.target.innerHTML=blank()+btn('note:retry','笔记读取失败，点此重试','noteRetry');
   }
  }
+ // 互通内容只存在于当前题的内存中。迟到的回包不能显示到下一题或重做页面。
+ function visible(state){
+  return state===mounted&&state.unlocked&&state.peers&&state.peers.isConnected&&enabled();
+ }
+ function mountPeers(state){
+  const peers=$('#peerNotes');
+  if(!peers)return;
+  Object.assign(state,{peers,service:window.community,others:[],peerUrls:[],offset:0,loading:true,paging:false});
+  peers.hidden=false;
+  drawPeers(state);
+  state.service.mountQuestion(state.qid,result=>{
+   if(!visible(state))return;
+   // 统计刷新也会回调，保留已展开的图片及后续页的阅读位置。
+   if(state.offset||state.paging)return;
+   pageResult(state,result);
+  });
+ }
+ function pageResult(state,result){
+  state.loading=false;state.paging=false;
+  const rows=result&&result.notes;
+  state.pageFailed=!Array.isArray(rows);
+  if(!state.pageFailed){
+   const seen=new Set(state.others.map(item=>item.id));
+   for(const row of rows){
+    if(!row||!Number.isSafeInteger(row.id)||row.id<1||seen.has(row.id))continue;
+    seen.add(row.id);
+    state.others.push({
+     id:row.id,text:typeof row.text==='string'?row.text:'',
+     likes:Number.isSafeInteger(row.likes)&&row.likes>=0?row.likes:0,liked:row.liked===true,
+     photoCount:Number.isInteger(row.photoCount)&&row.photoCount>0&&row.photoCount<=maximum?row.photoCount:0
+    });
+   }
+   state.offset+=rows.length;
+   state.more=!!result.more&&rows.length>0;
+  }
+  drawPeers(state);
+ }
+ async function nextPage(state){
+  if(!visible(state)||state.loading||!(state.more||state.pageFailed))return;
+  state.loading=state.paging=true;drawPeers(state);
+  let result=null;
+  try{result=await state.service.call({op:'question',qid:state.qid,offset:state.offset})}catch{}
+  if(visible(state))pageResult(state,result);
+ }
+ const thumbsUp='<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h4v11H3zM7 10l4-5 1-3c3 0 4 2 3 5l-1 2h5a2.1 2.1 0 0 1 2 2.6l-2 7.5A2.5 2.5 0 0 1 16.5 21H7"/></svg>';
+ function peerCard(row,index){
+  const like=btn('note:like:'+row.id,thumbsUp+(row.liked?'已赞 ':'赞 ')+row.likes,'peerLike',
+   'aria-pressed="'+row.liked+'"'+(row.voting?' disabled':''));
+  let images='';
+  if(row.pictures){
+   images='<div class="notePhotos">'+row.pictures.map(({src},i)=>btn('note:peerPhoto:'+row.id+':'+i,
+    '<img loading="lazy" src="'+src+'" alt="查看公开笔记图片 '+(i+1)+'">','noteThumb')).join('')+'</div>';
+  }else if(row.photoCount){
+   const label=row.fetching?'读取图片中…':row.failed?'图片加载失败，重试':'查看图片 · '+row.photoCount+' 张';
+   images=btn('note:photos:'+row.id,icon('photo',18)+label,'peerPhotos',row.fetching?'disabled':'');
+  }
+  return '<article class="peerItem" data-peer="'+row.id+'"><div class="noteByline"><b>他人的笔记 '+(index+1)+'</b>'+like+
+   '</div>'+(row.text?'<div class="peerCopy">'+esc(row.text)+'</div>':'')+images+'</article>';
+ }
+ function drawPeers(state){
+  if(!visible(state))return;
+  // 与服务端的分页顺序一致，点赞后同票时仍按笔记编号倒序。
+  state.others.sort((a,b)=>b.likes-a.likes||b.id-a.id);
+  let end='';
+  if(state.loading)end='<div class="peerHint" role="status">正在加载笔记…</div>';
+  else if(state.pageFailed)end=btn('note:more','笔记加载失败，点此重试','noteRetry');
+  else if(state.more)end=btn('note:more','加载更多'+icon('down',17),'noteRetry');
+  else if(!state.others.length)end='<div class="peerHint">这道题还没有其他同学公开的笔记</div>';
+  state.peers.innerHTML='<div class="noteHead">'+icon('books',20)+'<b>他人的笔记</b><small>按赞数排序</small></div>'+
+   state.others.map(peerCard).join('')+end;
+ }
+ async function vote(state,row){
+  if(row.voting)return;
+  row.voting=true;drawPeers(state);
+  try{
+   const next=await state.service.call({op:'like',id:row.id,liked:!row.liked});
+   if(!visible(state))return;
+   if(!Number.isSafeInteger(next.likes)||next.likes<0||typeof next.liked!=='boolean')throw Error();
+   row.likes=next.likes;row.liked=next.liked;
+  }catch{if(visible(state))toast('点赞未更新，请稍后重试')}
+  finally{row.voting=false;drawPeers(state)}
+ }
+ async function peerPhotos(state,row){
+  if(!row.photoCount||row.fetching||row.pictures)return;
+  row.fetching=true;drawPeers(state);
+  try{
+   const {photos}=await state.service.call({op:'photos',id:row.id});
+   if(!visible(state))return;
+   // 只接收受限大小的 JPEG 数据，禁止把外部网址当图片加载。
+   if(!Array.isArray(photos)||photos.length!==row.photoCount||photos.reduce((n,s)=>n+s.length,0)>600000||
+    !photos.every(src=>typeof src==='string'&&/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(src)))throw Error();
+   row.pictures=photos.map(src=>{
+    const bytes=Uint8Array.from(atob(src.slice(src.indexOf(',')+1)),c=>c.charCodeAt(0));
+    const blob=new Blob([bytes],{type:'image/jpeg'});
+    return {src:photoLink(blob,state.peerUrls),blob};
+   });
+   if(!dialog&&photos.length===1)showPhoto(row.pictures[0].blob);
+  }catch{row.failed=true}
+  finally{row.fetching=false;drawPeers(state)}
+ }
+
  function notice(message){
   const node=overlay.querySelector('.noteError');if(node)node.textContent=message;
+ }
+ // 公开由作者逐条选择。旧笔记没有 share 字段，绝不会因开启互通自动上传。
+ function sharing(d){
+  if(!window.community&&!(d.record&&d.record.share))return;
+  const share=d.record&&d.record.share;
+  d.checked=enabled()&&(share==='public'||share==='pending');
+  const label=document.createElement('label');
+  label.className='shareChoice';
+  label.innerHTML='<input type="checkbox" id="noteShare"><span><b>公开给同学</b><small id="shareDetail"></small></span>';
+  $('#noteText').after(label);
+  d.choice=label.querySelector('input');
+  d.choice.checked=d.checked;
+  d.choice.addEventListener('change',()=>{notice('');shareDetails(d)});
+  shareDetails(d);
+ }
+ function shareDetails(d){
+  if(!d.choice)return;
+  const allowed=enabled(),share=d.record&&d.record.share;
+  d.choice.disabled=d.busy||!allowed;
+  if(!allowed)d.choice.checked=false;
+  const publish=d.choice.checked;
+  let detail=allowed?'默认只保存在本机。勾选后，其他同学答题后可见。':'笔记互通已关闭，新笔记只保存在本机。';
+  if(publish)detail='将公开文字和压缩后的图片，请勿包含个人信息。取消勾选并保存可撤回。';
+  if(share&&!publish)detail=(allowed?'':'笔记互通已关闭。')+'保存时将联网撤回这条公开笔记，保留本机内容。';
+  $('#shareDetail').textContent=detail;
+  $('[data-a="note:save"]').textContent=publish?(share==='pending'?'重试公开':share==='public'?'更新公开笔记':'保存并公开'):
+   share?'保存并撤回':'保存笔记';
+ }
+ // 公开照片使用单独的缩小副本。逐张编码，控制内存和整条笔记的传输量。
+ async function smallPhoto(blob,limit){
+  const src=URL.createObjectURL(blob),img=new Image(),canvas=document.createElement('canvas');
+  try{
+   await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=src});
+   const w=img.naturalWidth,h=img.naturalHeight;
+   let scale=Math.min(1,1280/Math.max(w,h));
+   for(let step=0;step<7;step++){
+    canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+    const ctx=canvas.getContext('2d');
+    ctx.imageSmoothingQuality='high';ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    const data=canvas.toDataURL('image/jpeg',Math.max(.62,.86-step*.07));
+    if(!data.startsWith('data:image/jpeg;base64,'))throw Error();
+    if(data.length<=limit)return data;
+    scale*=Math.min(.87,Math.sqrt(limit/data.length)*1.04);
+   }
+   throw Error();
+  }finally{canvas.width=canvas.height=1;img.src='';URL.revokeObjectURL(src)}
+ }
+ async function publishNote(item){
+  const photos=[];
+  let remaining=600000;
+  for(const blob of item.photos){
+   const copy=await smallPhoto(blob,Math.floor(remaining/(item.photos.length-photos.length)));
+   remaining-=copy.length;
+   photos.push(copy);
+  }
+  if(!enabled())throw Error();
+  await window.community.call({op:'publish',qid:item.qid,key:String(item.id),text:item.text,photos});
+ }
+ function withdraw(item){
+  return window.community.call({op:'remove',key:String(item.id)});
  }
  function editHost(record){
   if(dialog||!mounted)return;
@@ -114,6 +305,7 @@ function createNotes({esc,btn,toast}) {
   <div class="confirmNote" hidden></div></section></div>`;
   document.body.classList.add('noting');
   $('#noteText').value=record?record.text:'';
+  sharing(d);
   $('#noteFile').addEventListener('change',async e=>{
    const file=e.target.files[0];e.target.value='';
    if(!file||dialog!==d||d.busy||d.photos.length>=maximum)return;
@@ -138,6 +330,7 @@ function createNotes({esc,btn,toast}) {
  function busy(d,value){
   d.busy=value;
   overlay.querySelectorAll('button, textarea').forEach(node=>node.disabled=value);
+  shareDetails(d);
   if(!value)$('[data-a="note:pick"]').disabled=d.photos.length>=maximum;
  }
  async function compress(file){
@@ -164,13 +357,15 @@ function createNotes({esc,btn,toast}) {
  }
  function dirty(d){
   const before=d.record||{photos:[],text:''};
-  return $('#noteText').value!==before.text||d.photos.length!==before.photos.length||d.photos.some((blob,i)=>blob!==before.photos[i]);
+  return (d.choice&&d.choice.checked!==d.checked)||$('#noteText').value!==before.text||
+   d.photos.length!==before.photos.length||d.photos.some((blob,i)=>blob!==before.photos[i]);
  }
  function ask(removing){
   dialog.confirming=true;
   const panel=$('.confirmNote');
   panel.hidden=false;
   panel.innerHTML=`<div><h3>${removing?'删除这条笔记？':'放弃未保存的修改？'}</h3><p>${removing?'这条笔记的文字和图片会一起删除。':'返回后将丢失本次编辑的内容。'}</p><div class="pair">${btn('note:keep',removing?'取消':'继续编辑','soft')}${btn(removing?'note:erase':'note:discard',removing?'确认删除':'放弃修改','errorBtn')}</div></div>`;
+  if(removing&&dialog.record.share)panel.querySelector('p').textContent='将先联网撤回公开内容，再删除本机的文字和图片。';
   panel.querySelector('button').focus({preventScroll:true});
  }
  function dismiss(){
@@ -186,17 +381,62 @@ function createNotes({esc,btn,toast}) {
   if(!removing&&!text.trim()&&!d.photos.length){notice('请写点文字，或添加一张图片。');return}
   d.confirming=false;$('.confirmNote').hidden=true;
   busy(d,true);notice('');
-  const item={qid:d.host.qid,text,photos:d.photos,at:Date.now()};
+  const publish=!!(d.choice&&d.choice.checked&&enabled());
+  const item={qid:d.host.qid,text,photos:d.photos.slice(),at:Date.now()};
   if(record)item.id=record.id;
+  const previouslyShared=!!(record&&record.share);
+  const tooLong=publish&&text.length>4000;
+  let warning='';
   try{
-   await transaction('readwrite',store=>removing?store.delete(record.id):store.put(item));
+   if(removing){
+    // 先撤回，再删除本机的唯一关联键。网络失败时仍保留原笔记和撤回能力。
+    if(previouslyShared){
+     notice('正在撤回公开笔记…');
+     warning='无法确认撤回，已保留本机笔记。请联网后重试删除。';
+     await withdraw(record);
+     warning='已撤回公开内容，本机删除失败，请重试。';
+    }
+    await transaction('readwrite',store=>store.delete(record.id));
+   }else{
+    // 先原子保存本地原图及待确认状态，再按同一 ID 幂等公开或撤回。
+    if(publish&&(!tooLong||previouslyShared))item.share='pending';
+    else if(previouslyShared)item.share='withdrawing';
+    item.id=await transaction('readwrite',store=>store.put(item));
+    d.record=item;
+    if(d.choice)d.checked=d.choice.checked;
+    if(tooLong){
+     warning='已保存到本机。公开文字限 4000 字，请缩短后重试。'+(previouslyShared?'原公开内容尚未撤回。':'');
+     throw Error();
+    }
+    if(item.share){
+     warning=publish?'已保存到本机，公开状态未确认。可重试公开，或取消勾选后保存以撤回。':
+      '已保存到本机，未能确认撤回。原内容可能仍公开，请联网后重试。';
+     notice(publish?'已保存到本机，正在公开…':'已保存到本机，正在撤回…');
+     if(publish)await publishNote(item);
+     else await withdraw(item);
+     const confirmed={...item};
+     if(publish)confirmed.share='public';
+     else delete confirmed.share;
+     await transaction('readwrite',store=>store.put(confirmed));
+    }
+   }
    if(dialog!==d)return;
    dismiss();refresh(d.host);
-   toast(removing?'笔记已删除':d.host.unlocked?'笔记已保存':d.host.exam?'已保存，交卷回顾时可查看':'已保存，作答后可查看');
+   toast(removing?'笔记已删除':publish?'笔记已保存并公开':previouslyShared?'已撤回公开，本机笔记已保存':
+    d.host.unlocked?'笔记已保存':d.host.exam?'已保存，交卷回顾时可查看':'已保存，作答后可查看');
   }catch(e){
    if(dialog!==d)return;
    busy(d,false);
-   notice(e&&e.name==='QuotaExceededError'?'设备空间不足，笔记未保存。请释放空间后重试。':'保存失败，内容已保留在编辑框，请重试。');
+   if(warning){
+    refresh(d.host);
+    const close=overlay.querySelector('.noteActions .plain');
+    if(close)close.textContent='关闭';
+    if(!removing&&publish&&e&&e.code==='quota'){
+     warning='已保存到本机，公开空间已满。请先撤回其他公开笔记或减少图片后重试。'+(previouslyShared?'原公开内容未更新。':'');
+    }
+   }
+   notice(warning||(e&&e.name==='QuotaExceededError'?'设备空间不足，笔记未保存。请释放空间后重试。':'保存失败，内容已保留在编辑框，请重试。'));
+   $('.noteError').scrollIntoView({block:'nearest'});
   }
  }
 
@@ -249,6 +489,16 @@ function createNotes({esc,btn,toast}) {
   if(act==='new'){editHost(null);return}
   if(!mounted.unlocked)return;
   if(act==='retry'){refresh(mounted);return}
+  if(act==='more'){nextPage(mounted);return}
+  if(['like','photos','peerPhoto'].includes(act)){
+   if(!visible(mounted))return;
+   const row=mounted.others.find(n=>n.id===Number(id));
+   if(!row)return;
+   if(act==='like')vote(mounted,row);
+   if(act==='photos')peerPhotos(mounted,row);
+   if(act==='peerPhoto'&&row.pictures&&row.pictures[pos])showPhoto(row.pictures[pos].blob);
+   return;
+  }
   const record=mounted.list.find(n=>n.id===Number(id));
   if(!record)return;
   if(act==='photo')showPhoto(record.photos[Number(pos)]);

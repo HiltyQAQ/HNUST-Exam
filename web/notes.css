@@ -24,7 +24,28 @@
 .noteItem{padding:3px 0 13px;border-top:1px solid var(--line)}
 .noteByline time{color:var(--muted);font-size:12px}
 .noteByline .noteEdit{font-size:13px;font-weight:500;color:var(--muted)}
-.noteCopy{font-size:calc(16px * var(--zoom));line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.noteCopy,.peerCopy{font-size:calc(16px * var(--zoom));line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.shareState{padding:2px 7px;border-radius:6px;color:var(--muted);background:var(--pill);font-size:12px;white-space:nowrap}
+.shareState.published{color:var(--good);background:var(--mint)}
+.shareState.pending{color:var(--bad);background:var(--pink)}
+.noteByline{flex-wrap:wrap;row-gap:2px}
+.shareChoice{display:flex;align-items:flex-start;gap:10px;background:var(--bg);padding:11px 12px;margin:8px 0;border-radius:13px;cursor:pointer}
+.shareChoice b{font-size:15px;font-weight:600}
+.shareChoice small{display:block;line-height:1.55;margin-top:2px}
+#noteShare{-webkit-appearance:checkbox;appearance:auto;accent-color:var(--primary);width:19px;height:19px;flex-shrink:0;margin:2px 0 0}
+#peerNotes{margin:12px 0 8px;border:1px solid var(--line);background:var(--card);border-radius:16px;padding:0 16px 6px}
+#peerNotes .noteHead small{margin-left:auto;background:transparent;padding:0}
+#peerNotes .noteRetry,.peerHint{border-top:1px solid var(--line);padding:13px 0 9px}
+.peerHint{font-size:14px;text-align:center;color:var(--muted)}
+.peerItem{border-top:1px solid var(--line);padding-bottom:14px}
+.peerItem .noteByline{padding:4px 0 2px;font-size:14px}
+.peerItem .noteByline b{font-weight:600;color:var(--muted)}
+.peerLike,.peerPhotos{min-height:44px;font-size:14px;gap:5px;font-weight:600}
+.peerLike{margin-left:auto;min-width:63px;padding:0 5px;color:var(--muted)}
+.peerLike[aria-pressed="true"],.peerPhotos{color:var(--blue)}
+.peerLike[aria-pressed="true"] svg{fill:var(--soft)}
+.peerLike:disabled,.peerPhotos:disabled{opacity:.55}
+.peerPhotos{border-radius:12px;padding:0 13px;background:var(--soft);margin-top:5px}
 .notePhotos,#noteAttachments{display:flex;gap:10px;flex-wrap:wrap}
 .notePhotos{margin-top:10px}
 .noteThumb{width:86px;height:86px;max-width:calc((100% - 20px) / 3);overflow:hidden;background:var(--pill);border-radius:12px;border:1px solid var(--line)}
@@ -83,7 +104,10 @@ body.noting,body.viewing{overflow:hidden}
 }
 @media(max-width:360px){
  .noteDialog{padding-left:12px;padding-right:12px}
- .qNotes.hasNotes{padding:0 12px 6px}
+ .qNotes.hasNotes,#peerNotes{padding:0 12px 6px}
+ .noteByline{gap:5px}
+ .noteByline time,.shareState{font-size:11px}
+ .shareState{padding:2px 4px}
  .noteHead{gap:5px}
  .noteActions .primary{min-width:110px}
 }

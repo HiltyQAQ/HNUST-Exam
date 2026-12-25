@@ -1,6 +1,6 @@
 'use strict';
 // 在同一隔离浏览器中切换两版 APK 的 assets，测试同源升级，不访问用户的实际数据。
-// LEGACY_ASSETS 指向 1.1.0 的 assets，TEST_ASSETS 指向新版 assets（默认用 web）。
+// LEGACY_ASSETS 指向 1.1.0 或 1.2.0 的 assets，TEST_ASSETS 指向新版 assets（默认用 web）。
 const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
@@ -35,9 +35,10 @@ async function readNotes(page){
 
 async function test(){
   const source=dir=>fs.readFileSync(path.join(dir,'app.js'),'utf8');
-  assert.match(source(oldDir),/安卓个人练习版 1\.1\.0/,'需要旧版 1.1.0 的 assets');
+  const legacyVersion=source(oldDir).match(/安卓个人练习版 (1\.[12]\.0)/)?.[1];
+  assert.ok(legacyVersion,'需要旧版 1.1.0 或 1.2.0 的 assets');
   const version=source(newDir).match(/安卓个人练习版 (\d+\.\d+\.\d+)/)?.[1];
-  assert.ok(version&&version!=='1.1.0','请提供新版 assets');
+  assert.ok(version&&version!==legacyVersion,'请提供新版 assets');
   const browser=await chromium.launch({channel:'chrome'});
   try{
     let dir=oldDir;
@@ -124,7 +125,7 @@ async function test(){
     for(const key of ['stars','posc','pospy'])assert.deepEqual(end[key],before[key],key);
     assert.deepEqual(await readNotes(p),notes,'重做错题改写了旧笔记');
     assert.deepEqual(errors,[]);
-    console.log('PASS 1.1.0 -> '+version+' | '+oldIds.length+' question IDs, C/Python progress, wrong answers, retries, stars, text and photo bytes, hidden notes, full-size preview');
+    console.log('PASS '+legacyVersion+' -> '+version+' | '+oldIds.length+' question IDs, C/Python progress, wrong answers, retries, stars, text and photo bytes, hidden notes, full-size preview');
   }finally{await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

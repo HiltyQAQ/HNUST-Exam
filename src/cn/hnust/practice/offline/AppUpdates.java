@@ -34,6 +34,8 @@ final class AppUpdates {
     private boolean foreground;
     private boolean manual;
     private String awaitingPermission;
+    private boolean installerOpen;
+    private boolean hiddenForNotice;
     private UpdateRequest task;
     private Runnable deferred;
     private AlertDialog dialog;
@@ -50,12 +52,28 @@ final class AppUpdates {
 
     void pause() { foreground = false; }
 
+    boolean inSystemFlow() {
+        return awaitingPermission != null || installerOpen;
+    }
+
+    void hideForNotice() {
+        if (dialog != null && dialog.isShowing()) {
+            dialog.hide();
+            hiddenForNotice = true;
+        }
+    }
+
     void resume() {
         foreground = true;
+        installerOpen = false;
+        boolean restore = hiddenForNotice;
+        hiddenForNotice = false;
         if (deferred != null) {
             Runnable result = deferred;
             deferred = null;
             result.run();
+        } else if (restore) {
+            dialog.show();
         } else {
             check(false);
         }
@@ -84,7 +102,7 @@ final class AppUpdates {
 
     @SuppressWarnings("deprecation")
     void check(boolean userRequested) {
-        if (awaitingPermission != null || (dialog != null && dialog.isShowing())) return;
+        if (!foreground || awaitingPermission != null || (dialog != null && dialog.isShowing())) return;
         if (userRequested) {
             manual = true;
             toast("正在检查更新…");
@@ -206,6 +224,7 @@ final class AppUpdates {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             intent.setClipData(ClipData.newRawUri("HNUST", uri));
             activity.startActivity(intent);
+            installerOpen = true;
         } catch (RuntimeException unavailable) {
             toast("无法打开系统安装器，请检查安装权限");
         }

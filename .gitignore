@@ -1,5 +1,8 @@
 # 本机的构建输出、回归测试快照与工具
 /.work/
+.wrangler/
+/community/wrangler.jsonc
+.dev.vars*
 /dist/
 /build/
 /.gradle/

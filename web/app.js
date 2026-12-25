@@ -9,7 +9,8 @@ for(const p of papers)for(const id of p.ids)paperById[id]=p;
 const types=['单选','判断','填空','程序填空','程序改错','程序设计'];
 const typeIcons=['radio','judge','edit','terminal','bug','code'];
 const languages={c:'C 语言',py:'Python'};
-const names={wrong:'错题本',stars:'收藏夹',recent:'练习记录'};
+const community=window.community;
+const names={fragile:'大家的易错题',high:'高难度',medium:'中难度',low:'低难度',wrong:'错题本',stars:'收藏夹',recent:'练习记录'};
 const letters='ABCD';
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const label=t=>t.includes('程序')?t:t+'题';
@@ -46,7 +47,8 @@ const subject=()=>courses[lang];
 const subjectPapers=()=>papers.filter(p=>p.lang===lang);
 const asIds=qs=>qs.map(q=>q.id);
 const done=ids=>ids.reduce((n,id)=>n+Number(!!results[id]),0);
-const listIds=mode=>Object.keys(mode==='stars'?stars:results)
+const learning=createLearning({community,subject,btn,ib});
+const listIds=mode=>learning.group(mode)?learning.ids(mode):Object.keys(mode==='stars'?stars:results)
  .filter(id=>byId[id]&&byId[id].lang===lang&&(mode!=='wrong'||!results[id].ok))
  .sort((a,b)=>mode==='stars'?stars[b]-stars[a]:results[b].at-results[a].at);
 function shuffle(list){
@@ -119,9 +121,10 @@ function stat(n,text){return `<div><strong>${n}</strong><small>${text}</small></
 function account(){
  const ids=listIds('recent'),wrongs=listIds('wrong').length;
  const exams=history.filter(e=>e.lang===lang);
- const links=[['list:recent','clock','练习记录',ids.length],['list:wrong','wrong','错题本',wrongs],['list:stars','star','收藏夹',listIds('stars').length],['notebook','notebook','我的笔记',''],['settings','sliders','显示设置',''],['checkUpdate','update','检查更新','当前版本 1.2.0'],['about','info','关于应用','']];
+ const links=[['list:recent','clock','练习记录',ids.length],['list:wrong','wrong','错题本',wrongs],['list:stars','star','收藏夹',listIds('stars').length],['notebook','notebook','我的笔记',''],['settings','sliders','显示设置',''],['checkUpdate','update','检查更新','当前版本 1.3.0'],['about','info','关于应用','']];
  return header('我的')+`<main>${switcher()}
  <div class="card stats">${stat(ids.length,'已练题数')}${stat(ids.length?Math.round(100*(ids.length-wrongs)/ids.length)+'%':'—','最近作答正确率')}${stat(exams.length,'模考次数')}</div>
+ ${learning.card()}
  <div class="card rows">${links.map(([a,i,t,n],k)=>btn(a,`${badge(i,[0,2,3,1,4,0,5][k])}<b>${t}</b><small>${n}</small>${icon('next',16)}`,'row')).join('')}</div>
  ${titleRow('模考记录','<small>最近 20 次</small>')}
  <div class="card rows">${exams.length?exams.map(e=>btn('report:'+history.indexOf(e),`${badge('chart',1)}<b>${dateOf(e.end)} · ${e.ids.length} 题</b><em>${e.score} 分</em>${icon('next',16)}`,'row')).join(''):'<p class="hint">交卷后可以在这里查看成绩和逐题解析。</p>'}</div>
@@ -144,13 +147,15 @@ function matched(){
 function found(){
  const ids=matched(),isSearch=page==='search';
  if(!ids.length){
+ if(learning.group(group)&&!filterType&&!isSearch)return empty('chart','暂无符合条件的题目',group==='fragile'?'至少 5 人作答且正确率低于 60% 的题目会显示在这里。':'可以尝试其他难度。','back','返回');
  const s=filterType||isSearch?['search','没有匹配的题目','试试其他关键词或题型。','']:group==='stars'?['star','还没有收藏','答题时点右上角的星标，就能在这里回看。']:group==='wrong'?['radio','暂时没有错题','答错的题会自动收录，重做答对后移出。']:['clock','还没有练习记录','完成第一题后，就可以在这里回顾了。'];
  return empty(...s);
  }
  return titleRow('共 '+ids.length+' 题',btn('fromList:0',(isSearch?'开始练习':group==='wrong'?'全部重做':'依次练习')+icon('arrow',17),'link'))+
  `<div class="card rows">${ids.slice(0,queryLimit).map((id,i)=>{
- const q=byId[id],r=results[id];
- return btn('fromList:'+i,`<div><small>${label(q.type)} · ${esc(q.tags[0]||'综合')}</small>${r?`<small class="${r.ok?'good':'bad'}">${r.ok?'已答对':'待复习'}</small>`:''}</div><span>${esc(q.stem.slice(0,140))}</span>`,'record')
+ const q=byId[id],r=results[id],v=community.stats(id);
+ const metric=v?'<small class="recordRate">'+community.level(q)+'难度 · 正确率 '+community.percent(v.correct,v.total)+(community.fragile(id)?' · 易错题':'')+'</small>':'';
+ return btn('fromList:'+i,`<div><small>${label(q.type)} · ${esc(q.tags[0]||'综合')}</small>${r?`<small class="${r.ok?'good':'bad'}">${r.ok?'已答对':'待复习'}</small>`:''}</div><span>${esc(q.stem.slice(0,140))}</span>${metric}`,'record')
  }).join('')}</div>${ids.length>queryLimit?btn('more','加载更多','soft full'):''}`;
 }
 
@@ -246,6 +251,7 @@ function grade(ok){
   return;
  }
  delete a.notSaved;storeSession();
+ community.record([{qid:cur().id,ok}]);
 }
 // 保留大小写和字符串内空格，避免误判 Python/C 的大小写和输出内容。
 function norm(s){return String(s).replace(/\r\n?/g,'\n').trim()}
@@ -351,7 +357,7 @@ function quiz(){
  const primaryAct=!s.exam&&!a.checked&&!q.options.length?'submit':last?'finish':'next';
  return `<div class="quiz">
  <div class="quizHead">${header(s.title,tools,true)}${progress(s.i+1,s.ids.length)}</div>
- <main><div class="meta"><em>${label(q.type)}</em><small class="${s.exam?'examClock':'difficulty'}">${s.exam?'<span id="time"></span>':esc(q.difficulty)}</small>${btn('grid',`<strong>${s.i+1}</strong> / ${s.ids.length} ${icon('grid',16)}`,'counter')}</div>
+ <main><div class="meta"><em>${label(q.type)}</em><small class="${s.exam?'examClock':'difficulty'}" ${s.exam?'':'data-metric="'+q.id+'"'}>${s.exam?'<span id="time"></span>':community.metric(q)}</small>${btn('grid',`<strong>${s.i+1}</strong> / ${s.ids.length} ${icon('grid',16)}`,'counter')}</div>
  <div class="question">${stemText(q)}
  ${(q.images||[]).map(img=>`<figure><figcaption>${esc(img.label)}</figcaption><img alt="${esc(img.label)}" src="${esc(img.src)}"></figure>`).join('')}
  ${q.template&&!judge?codeBlock(q.template):''}
@@ -359,6 +365,7 @@ function quiz(){
  ${q.template&&!judge?runTools(a.stdin):''}
  ${!a.checked&&!s.exam&&!judge?btn('reveal','查看答案','reveal'):''}
  <div id="answerArea">${a.checked?feedback(q,a):''}</div>
+ <div id="accuracy" hidden></div>
  ${notes.markup()}
  </div><div class="origin">${esc(paperById[q.id].title)} · 第 ${paperById[q.id].ids.indexOf(q.id)+1} 题</div></main>
  <footer><div>${btn('grid',icon('grid',18)+'答题卡','plain')+btn('prev','上一题','soft',s.i?'':'disabled')+btn(primaryAct,action,'primary')}</div></footer></div>`;
@@ -437,7 +444,7 @@ function sheet(id){
  const ok=(a,t)=>`<div class="pair">${btn('dismiss','取消','soft')+btn(a,t,'primary')}</div>`;
  switch(id){
  case 'settings':title='显示设置';body=settingBody();break;
- case 'about':title='关于应用';body=`<p>HNUST 刷题 · 安卓个人练习版 1.2.0</p><p>题库来自 HNUST 仿真平台 1.2.5，共 ${papers.length} 份试卷、${questions.length} 条题目，保留各卷重复题。题库版本 ${esc(window.BANK.version)}。</p><p>答案和解析来自原资料，部分解析仅给出复习提示。程序设计题需自行核对。</p><p>刷题和代码试跑可离线使用。仅检查和下载更新时连接 GitHub，不上传答题记录或笔记。升级请直接覆盖安装，卸载或清除应用数据会丢失本机记录。</p><p>代码运行使用 JSCPP 和 MicroPython，不能保证与课堂编译器完全一致。</p>${btn('licenses','开源许可','link')}`;break;
+ case 'about':title='关于应用';body=`<p>HNUST 刷题 · 安卓个人练习版 1.3.0</p><p>题库来自 HNUST 仿真平台 1.2.5，共 ${papers.length} 份试卷、${questions.length} 条题目，保留各卷重复题。题库版本 ${esc(window.BANK.version)}。</p><p>答案和解析来自原资料，部分解析仅给出复习提示。程序设计题需自行核对。</p><p>刷题和代码试跑可离线使用。更新由 GitHub 提供。「我的 → 笔记互通」默认开启，仅将你主动公开的笔记、点赞和作答的题号与对错发送到社区服务。旧笔记不会自动公开，不上传答案正文。升级请直接覆盖安装，卸载或清除应用数据会丢失本机记录。</p><p>代码运行使用 JSCPP 和 MicroPython，不能保证与课堂编译器完全一致。</p>${btn('licenses','开源许可','link')}`;break;
  case 'licenses':title='开源许可';body='<pre id="licenses">加载中…</pre>';break;
  case 'grid':title='答题卡';body=grid();break;
  case 'exam':title='模拟考试';body=`<p>从 ${languages[lang]} 题库随机抽取单选题和判断题，排除标记为仅供参考的题目。每题等分，满分 100 分。</p><h4>题数</h4>${segments(['10 题','20 题','50 题'],[10,20,50].indexOf(countChoice),'number')}<h4>考试时间</h4>${segments(['15 分钟','30 分钟','60 分钟'],[15,30,60].indexOf(minutes),'minutes')}<p class="note">离开试卷仍会计时，到时自动交卷。交卷后可看解析。</p>${btn('begin','开始考试','primary full')}`;break;
@@ -482,6 +489,8 @@ function finishExam(s,visible){
   return;
  }
  Object.assign(results,updated);
+ // 模考只有成功交卷后才计入，空题不作为已答题同步。
+ community.record(s.ids.filter(qid=>answers[qid].ch).map(qid=>({qid,ok:answers[qid].ok})));
  history.splice(0,history.length,...next);
  delete examRetry[s.lang];
  drop('exam'+s.lang);
@@ -524,6 +533,7 @@ function render(y=0){
  if(page==='notebook')app.innerHTML=bookPage();
  if(page==='bookDetail'){app.innerHTML=bookDetail();notes.mount(bookId,true)}
  if(page==='quiz')mountQuizNotes();
+ if(page==='main'&&tab===3)learning.load(lang);
  document.querySelectorAll('[data-field]').forEach(fit);
  document.body.classList.toggle('reading',page==='quiz');
  window.scrollTo(0,y);
@@ -575,6 +585,11 @@ function handle(action){
  case 'redoNote':start('笔记重练',[bookId],'noteRetry',0,{transient:true});break;
  case 'grid':gridPage=Math.floor(s.i/gridSize);sheet('grid');break;
  case 'range':gridPage+=n;sheet('grid');break;
+ case 'toggleCommunity':
+  if(community.toggle()){render(scrollY);toast(community.enabled()?'已开启笔记互通':'本机已关闭，联网后隐藏已公开内容')}
+  else toast('无法保存设置，请检查本机存储空间');
+  break;
+ case 'syncPrivacy':case 'syncStats':community.retry();learning.load(lang);break;
  case 'checkUpdate':
   if(window.prompt('hnust:check-update','')!=='ok')toast('请在安卓应用中检查更新');
   break;

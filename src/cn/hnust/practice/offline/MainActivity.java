@@ -36,10 +36,13 @@ public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final int PICK_NOTE_IMAGE = 701;
+    private static final String SYSTEM_FLOW = "hnust.systemFlow";
     private FrameLayout root;
     private WebView page;
     private ValueCallback<Uri[]> imageCallback;
     private AppUpdates updates;
+    private NoticeDialog notice;
+    private boolean needsNotice;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,7 +64,20 @@ public final class MainActivity extends Activity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::requestBack);
         }
         updates = new AppUpdates(this, savedInstanceState);
-        showPage();
+        needsNotice = savedInstanceState == null || !savedInstanceState.getBoolean(SYSTEM_FLOW);
+        updateColors();
+    }
+
+    private void enterPractice() {
+        needsNotice = false;
+        if (notice != null) {
+            notice.dismiss();
+            notice = null;
+        }
+        // 首次进入才加载网页。切回应用时只恢复原页面，保留输入框和未保存的图文笔记。
+        if (page == null) showPage();
+        else page.onResume();
+        updates.resume();
     }
 
     private void showPage() {
@@ -69,6 +85,7 @@ public final class MainActivity extends Activity {
         root.addView(page, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         updateColors();
         WebSettings settings = page.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " HNUST/Android");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -81,11 +98,21 @@ public final class MainActivity extends Activity {
         page.loadUrl(HOME);
     }
 
+    boolean isCommunityPage(WebView view) {
+        return view != null && view == page && !isFinishing() && !isDestroyed()
+                && view.isAttachedToWindow() && HOME.equals(view.getUrl());
+    }
+
     private final class NoteImages extends WebChromeClient {
-        // 仅允许包内主页请求检查更新，网址和安装包均由原生端决定。
+        // 仅允许包内主页发起固定操作，目标地址由原生端读取。
         @Override
         public boolean onJsPrompt(WebView view, String url, String message, String defaultValue,
                                   JsPromptResult result) {
+            if (view == page && HOME.equals(view.getUrl()) && HOME.equals(url)
+                    && "hnust:community".equals(message)) {
+                CommunityBridge.submit(MainActivity.this, view, defaultValue, result);
+                return true;
+            }
             if (view == page && HOME.equals(view.getUrl()) && HOME.equals(url)
                     && "hnust:check-update".equals(message)) {
                 result.confirm("ok");
@@ -177,6 +204,7 @@ public final class MainActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         updateColors();
+        if (notice != null) notice.refreshLayout();
         root.requestApplyInsets();
     }
 
@@ -208,7 +236,7 @@ public final class MainActivity extends Activity {
     }
 
     private void requestBack() {
-        if (page == null) return;
+        if (needsNotice || page == null) return;
         // 先让网页关闭弹窗或返回上一页，主页返回时保留任务和答题进度。
         page.evaluateJavascript("typeof window.appBack==='function' && window.appBack()===true",
                 handled -> {
@@ -220,26 +248,50 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean(SYSTEM_FLOW, inSystemFlow());
         updates.saveState(state);
         super.onSaveInstanceState(state);
     }
 
+    private boolean inSystemFlow() {
+        return imageCallback != null || updates.inSystemFlow();
+    }
+
     @Override
     protected void onPause() {
+        if (notice != null) notice.pauseReading();
         updates.pause();
         if (page != null) page.onPause();
         super.onPause();
     }
 
     @Override
+    protected void onStop() {
+        // 仅在真正离开应用后重新展示。授权安装与图片选择属于应用内发起的连续操作。
+        if (!isChangingConfigurations() && !inSystemFlow()) {
+            needsNotice = true;
+            if (notice != null) notice.resetReading();
+        }
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
-        if (page != null) page.onResume();
-        updates.resume();
+        if (!needsNotice) {
+            enterPractice();
+            return;
+        }
+        if (notice == null) {
+            updates.hideForNotice();
+            notice = new NoticeDialog(this, this::enterPractice);
+        }
+        notice.resumeReading();
     }
 
     @Override
     protected void onDestroy() {
+        if (notice != null) notice.dismiss();
         updates.destroy();
         finishPicking(null);
         if (page != null) {

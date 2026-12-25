@@ -22,5 +22,5 @@ require('./common.cjs')(async({p,click,layout,assert,shot})=>{
  await click('about');
  const about=await p.locator('#layer').innerText();
  assert.ok(about.includes('安卓个人练习版 '+version));
- assert.ok(about.includes('不上传答题记录或笔记'));
+ assert.ok(about.includes('旧笔记不会自动公开，不上传答案正文'));
 });
