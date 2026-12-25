@@ -1,0 +1,8 @@
+{
+  "versionCode": 4,
+  "versionName": "1.2.0",
+  "notes": "首次支持应用内更新。打开应用时自动检查新版本，也可以在「我的 → 检查更新」手动检查。\n\n发现新版后可查看说明，选择立即更新、稍后或忽略此版。下载完成后会校验安装包，再由安卓系统请你确认安装。\n\n从 1.1.0 或更早版本升级，请下载下方 APK 直接覆盖安装，保留错题、进度、收藏和图文笔记。请勿卸载旧版或清除应用数据。",
+  "sha256": "b913c2a5a4b33fa7de682a0cd7ecf3218b9d3ff2079f1f0dbbecb0129b0a7895",
+  "size": 760430,
+  "apkUrl": "https://github.com/HiltyQAQ/HNUST-Exam/releases/download/v1.2.0/HNUST-Exam-1.2.0.apk"
+}
