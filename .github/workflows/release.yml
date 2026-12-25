@@ -93,15 +93,43 @@ jobs:
             test "$last" != "$tag"
             test "$(printf '%s\n%s\n' "$last" "$tag" | sort -V | tail -1)" = "$tag"
           fi
-          gh release create "$tag" "$apk" "$json" --verify-tag --draft \
-            --title "HNUST 刷题 $tag" --notes-file RELEASE_NOTES.md
-          draft=$(gh api "$repo/releases?per_page=100" | jq -ce --arg tag "$tag" \
-            '[.[] | select(.tag_name == $tag and .draft)] | select(length == 1) | .[0]')
-          test "$(jq '.assets | length' <<< "$draft")" = 2
+          # 创建请求直接返回草稿 ID，重试则查找此前同一标签的草稿。
+          title="HNUST 刷题 $tag"
+          ids=$(jq -c --arg tag "$tag" --arg title "$title" \
+            '[.[] | select(.draft and (.tag_name == $tag or .name == $title)) | .id]' <<< "$releases")
+          case "$(jq length <<< "$ids")" in
+            0) id=$(gh api --method POST "$repo/releases" -f tag_name="$tag" \
+                 -f target_commitish="$(git rev-parse HEAD)" -f name="$title" \
+                 -f body="$(cat RELEASE_NOTES.md)" -F draft=true --jq .id) ;;
+            1) id=$(jq -r '.[0]' <<< "$ids") ;;
+            *) echo "有多个同名草稿，请核对后重试"; exit 1 ;;
+          esac
+          [[ "$id" =~ ^[0-9]+$ ]]
+          echo "核对草稿 $id"
+          draft=$(gh api "$repo/releases/$id")
+          jq -e --arg tag "$tag" --arg title "$title" \
+            '.draft and .name == $title and (.tag_name == $tag or (.tag_name | startswith("untagged-")))' <<< "$draft"
           for path in "$apk" "$json"; do
-            jq -e --arg name "$(basename "$path")" \
-              --arg digest "sha256:$(sha256sum "$path" | cut -d' ' -f1)" \
-              'any(.assets[]; .state == "uploaded" and .name == $name and .digest == $digest)' <<< "$draft"
+            name=$(basename "$path")
+            if ! jq -e --arg name "$name" 'any(.assets[]; .name == $name)' <<< "$draft" >/dev/null; then
+              mime=application/json
+              if [[ "$path" == "$apk" ]]; then mime=application/vnd.android.package-archive; fi
+              curl --silent --show-error --fail-with-body \
+                -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: $mime" \
+                --data-binary "@$path" "https://uploads.github.com/$repo/releases/$id/assets?name=$name" \
+                | jq -e '.state == "uploaded"'
+            fi
           done
-          gh api --method PATCH "$repo/releases/$(jq -r .id <<< "$draft")" \
-            -F draft=false -f make_latest=true --jq .html_url
+          for attempt in 1 2 3 4; do
+            assets=$(gh api "$repo/releases/$id/assets?per_page=$((10 + attempt))")
+            if [[ "$(jq length <<< "$assets")" == 2 ]]; then break; fi
+            sleep 2
+          done
+          test "$(jq length <<< "$assets")" = 2
+          for path in "$apk" "$json"; do
+            jq -e --arg name "$(basename "$path")" --arg digest "sha256:$(sha256sum "$path" | cut -d' ' -f1)" \
+              'any(.[]; .state == "uploaded" and .name == $name and .digest == $digest)' <<< "$assets"
+          done
+          gh api --method PATCH "$repo/releases/$id" -f tag_name="$tag" \
+            -f target_commitish="$(git rev-parse HEAD)" -f body="$(cat RELEASE_NOTES.md)" \
+            -F draft=false -F prerelease=false -f make_latest=true --jq .html_url
