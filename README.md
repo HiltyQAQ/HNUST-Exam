@@ -98,6 +98,8 @@ node tests/update.cjs
 
 正式发布会重新构建，请以同一次发布生成的 APK 和清单为准。若中途失败，请先检查 GitHub Releases 中的草稿及标签。脚本不会覆盖同名版本。
 
+若标签已推送，且在创建草稿前因云端工具或流程出错，可修复工作流后从 `main` 重试。用 `git commit --allow-empty -m "retry-release v1.2.0"` 指定待重试的已有标签，然后执行 `git push origin main`。工作流会重新校验该标签中的原始安装包。若要修改安装包，请提升版本号后重新发布。
+
 ## 许可与归属
 
 - 本项目原创代码采用 [MIT 许可证](LICENSE)，© 2026 HiltyQAQ。
