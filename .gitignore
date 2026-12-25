@@ -1,0 +1,49 @@
+# 本机的构建输出、回归测试快照与工具
+/.work/
+/dist/
+/build/
+/.gradle/
+node_modules/
+__pycache__/
+*.py[cod]
+*.apk
+*.idsig
+*.aab
+*.apks
+*.class
+*.dex
+*.log
+
+# 桌面端原始资料及其导入工具
+/tools/import_bank.py
+*.exe
+*.msi
+*.zip
+*.7z
+*.rar
+*.xls
+*.xlsx
+
+# 签名、凭据和本机配置
+signing/
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.dpapi
+*.pem
+*.key
+key.properties
+keystore.properties
+local.properties
+.env
+.env.*
+.npmrc
+
+# 编辑器和操作系统
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini

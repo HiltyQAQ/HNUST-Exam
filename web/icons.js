@@ -1,0 +1,41 @@
+'use strict';
+// 统一使用线性图标，保证窄屏和深色下仍然清晰。
+const paths = {
+ notebook:'M6 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM3 8h4m-4 4h4m-4 4h4m4-8h5m-5 4h4',
+ photo:'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 14 5-5 4 4 4-5 5 5M9 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+ plus:'M12 5v14M5 12h14',
+ update:'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
+ focus:'M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5M12 8a4 4 0 1 0 .01 8A4 4 0 0 0 12 8Z',
+ home:'M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-5v-7h-4v7H5a2 2 0 0 1-2-2Z',
+ books:'M3 4h4v16H3zM10 4h3v16h-3zM15 5l4-1 3 15-4 1z',
+ review:'M12 5c-3-2-6-2-10-1v15q5-1 10 1 5-2 10-1V4q-6-1-10 1zM12 5v15M5 8h4m-4 4h3m8-4h3m-3 4h3',
+ me:'M12 3a4 4 0 1 0 .01 8A4 4 0 0 0 12 3ZM4 21v-2a6 6 0 0 1 6-5h4a6 6 0 0 1 6 5v2Z',
+ search:'M10.5 3a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15ZM16 16l5 5',
+ sliders:'M3 7h3m6 0h9M3 17h9m6 0h3M9 4a3 3 0 1 0 .1 6A3 3 0 0 0 9 4ZM15 14a3 3 0 1 0 .1 6A3 3 0 0 0 15 14Z',
+ back:'M14.5 5 7.5 12l7 7',next:'M9 5l7 7-7 7',arrow:'M4 12h16m-6-6 6 6-6 6',
+ shuffle:'M3 6h2c6 0 8 12 14 12h2m-4-4 4 4-4 4M3 18h2c2.5 0 4-2 5-3.5m4-5C15 8 16 6 19 6h2m-4-4 4 4-4 4',
+ topics:'m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
+ timer:'M12 6a8 8 0 1 0 .01 16A8 8 0 0 0 12 6ZM9 2h6m-3 0v4m6 2 2-2m-8 8 3-4',
+ star:'m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 18l-6.2 3.1L7 14.2 2 9.3l6.9-1Z',
+ close:'m6 6 12 12M6 18 18 6',check:'m4 12 5 5L20 6',
+ radio:'M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19ZM8 12l3 3 5-6',
+ judge:'m3 7 4 4 6-7m0 10 7 7m0-7-7 7',
+ edit:'m16 3 5 5L8 21H3v-5zm-3 3 5 5M13 21h8',
+ code:'m7 6-6 6 6 6M17 6l6 6-6 6M14 3l-4 18',
+ terminal:'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4',
+ bug:'M6 12a6 6 0 0 1 12 0v3a6 6 0 0 1-12 0zM8 7V5a4 3 0 0 1 8 0v2M6 10 3 7m15 3 3-3M3 14h3m12 0h3M6 18l-3 3m15-3 3 3m-9-9v8',
+ grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ file:'M5 2h10l4 4v16H5zM9 11h6m-6 4h4M14 2v5h5',
+ play:'M6 4v16l14-8Z',repeat:'M3 11a9 9 0 1 1 2 7M3 4v7h7',
+ clock:'M12 2a10 10 0 1 0 .01 20A10 10 0 0 0 12 2ZM12 6v6l4 2',
+ info:'M12 2a10 10 0 1 0 .01 20A10 10 0 0 0 12 2ZM12 11v6m0-10v.2',
+ wrong:'M5 3h14v18H5zM9 9l6 6m-6 0 6-6',mark:'M6 3h12v18l-6-4-6 4Z',
+ text:'M3 19 9 5l6 14M5 14h8m3 5 3-8 3 8m-5-3h4',
+ moon:'M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z',
+ chart:'M4 20v-8m8 8V4m8 16V9',
+ down:'m5 9 7 7 7-7',copy:'M9 9h12v12H9zM4 15H3V3h12v2',
+ remove:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+};
+function icon(id,size=22,fill=false){
+ return '<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="'+(fill?'currentColor':'none')+'"><path d="'+paths[id]+'"/></svg>';
+}

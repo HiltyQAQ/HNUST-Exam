@@ -1,0 +1,118 @@
+/* 笔记卡跟随答题字号与配色，笔记编辑和照片预览各自管理滚动。 */
+.qNotes{margin:15px 0 8px;font-size:16px;scroll-margin-top:72px}
+.noteEntry,.qNotes.hasNotes{border:1px solid var(--line);background:var(--card);border-radius:16px}
+.noteEntry{width:100%;justify-content:flex-start;padding:13px 15px;gap:9px;min-height:55px}
+.noteEntry b{font-size:15px}
+.noteEntry span{margin-left:auto;color:var(--muted);font-size:13px}
+.noteEntry svg:first-child,.noteHead>svg,.noteTitle>svg{color:var(--blue)}
+.noteEntry svg:last-child{color:var(--dim)}
+.qNotes.hasNotes{padding:0 16px 6px}
+.noteHead,.noteByline,.noteTitle,.noteActions,.noteAux,.photoTop{display:flex;align-items:center;gap:8px}
+.noteHead{min-height:56px}
+.noteHead small{min-width:20px;text-align:center;font-size:12px;border-radius:6px;background:var(--pill);padding:1px 6px}
+.noteEdit,.noteRetry{font-size:14px;min-height:43px;color:var(--blue);font-weight:600;margin-left:auto;gap:4px}
+.rangePager{display:flex;align-items:center;justify-content:space-between;margin:-7px 0 9px;background:var(--bg);border-radius:12px;padding:0 10px;font-size:14px}
+.rangePager .link:disabled{color:var(--dim)}
+.sheet:has(.rangePager){max-height:95vh;max-height:95dvh}
+@media(max-height:450px){
+ .sheet:has(.grid){max-height:100vh;padding:5px 15px 8px}
+ .sheet:has(.grid) .legend{margin:2px 0 6px}
+ .sheet:has(.grid) .full{margin-top:7px;min-height:40px}
+ .rangePager{margin:0 0 5px}
+}
+.noteRetry{width:100%}
+.noteItem{padding:3px 0 13px;border-top:1px solid var(--line)}
+.noteByline time{color:var(--muted);font-size:12px}
+.noteByline .noteEdit{font-size:13px;font-weight:500;color:var(--muted)}
+.noteCopy{font-size:calc(16px * var(--zoom));line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.notePhotos,#noteAttachments{display:flex;gap:10px;flex-wrap:wrap}
+.notePhotos{margin-top:10px}
+.noteThumb{width:86px;height:86px;max-width:calc((100% - 20px) / 3);overflow:hidden;background:var(--pill);border-radius:12px;border:1px solid var(--line)}
+.noteThumb img{width:100%;height:100%;object-fit:cover}
+.notePhotos .noteThumb:only-child{width:180px;max-width:100%;height:120px}
+.bookDetail{max-width:790px}
+.bookStem{margin-top:14px;padding:16px}
+.bookStem summary{cursor:pointer;font-weight:600;font-size:16px}
+.bookStem[open] summary{margin-bottom:13px}
+body.noting,body.viewing{overflow:hidden}
+.noteCurtain,.photoScreen{position:fixed;inset:0;z-index:20;display:flex;justify-content:center;align-items:flex-end;background:#0c183b70}
+.noteDialog{position:relative;padding:10px 18px calc(17px + env(safe-area-inset-bottom,0px));background:var(--card);border-radius:23px 23px 0 0;max-width:580px;width:100%;max-height:94%;display:flex;flex-direction:column}
+.noteTitle{padding-bottom:6px}
+.noteTitle .ib{margin-left:auto;margin-right:-9px}
+.noteBody{overflow-y:auto;overscroll-behavior:contain;padding:3px}
+#noteText{border-radius:13px;padding:13px;border:1px solid var(--line);background:var(--bg);font-size:16px;line-height:1.65;min-height:98px;resize:vertical;tab-size:4}
+#noteText:focus{outline:none;border-color:var(--blue)}
+#noteText::placeholder{color:var(--muted)}
+#noteFile{display:none}
+#noteAttachments:not(:empty){margin-top:12px}
+.attach{position:relative;width:82px;max-width:calc((100% - 20px) / 3)}
+.attach .noteThumb{max-width:100%;width:100%;height:78px}
+.dropPhoto{width:32px;height:32px;position:absolute;top:1px;right:1px;background:#101932c9;color:white;border-radius:12px}
+.noteAux{margin:6px 0;justify-content:space-between}
+.pickImage{font-size:14px;color:var(--blue);min-height:43px;font-weight:600}
+.noteActions{justify-content:space-between;border-top:1px solid var(--line);padding-top:13px}
+.noteActions .plain{padding:0 10px;color:var(--muted)}
+.noteActions .primary{min-width:125px}
+.noteDelete{min-height:44px;font-size:15px;padding:0 7px;color:var(--bad)}
+.noteError:not(:empty){font-size:14px;color:var(--bad);padding-bottom:11px}
+.confirmNote:not([hidden]){position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border-radius:inherit;padding:12px;background:#0d173e88;overflow:auto}
+.confirmNote>div{width:100%;max-width:380px;border-radius:18px;background:var(--card);padding:20px}
+.confirmNote .pair{margin-bottom:0}
+.photoScreen{z-index:23;align-items:stretch;flex-direction:column;background:#05070d;color:#fff}
+.photoTop{justify-content:flex-end;padding:5px 12px;flex-shrink:0}
+.magnify{min-height:44px;padding:0 12px;font-size:15px}
+.photoCanvas{flex:1;overflow:auto;overscroll-behavior:contain}
+.photoCanvas img{width:100%;height:100%;object-fit:contain}
+.photoCanvas.zoomed img{width:auto;height:auto;min-width:175%;max-width:none}
+@media(min-width:640px) and (min-height:440px){
+ .noteCurtain{align-items:center}
+ .noteDialog{border-radius:23px;padding:15px 23px 20px}
+}
+@media(max-height:450px){
+ .noteDialog{max-height:100%;padding:3px 13px 6px}
+ .noteTitle{padding:0}.noteActions{padding-top:4px}
+ #noteText{height:100px}
+ .noteAux{margin:0}
+ .confirmNote>div{padding:12px 15px;margin:auto}
+ .confirmNote p{margin:4px 0}
+ .noteActions .primary,.noteActions .plain{min-height:40px}
+}
+@media(max-height:230px){
+ .noteTitle{display:none}
+ .noteDialog{border-radius:8px}
+}
+@media(max-width:360px){
+ .noteDialog{padding-left:12px;padding-right:12px}
+ .qNotes.hasNotes{padding:0 12px 6px}
+ .noteHead{gap:5px}
+ .noteActions .primary{min-width:110px}
+}
+/* 专注模式保留计时、题号和导航，淡化次要信息。 */
+.focusOn{color:var(--blue);background:var(--soft)}
+.focusMode .reading .quiz{--wide:700px}
+.focusMode .reading .origin,.focusMode .reading .meta small:empty,.focusMode .reading .meta small.difficulty{display:none}
+.focusMode .reading .quizHead header{min-height:48px;padding-top:0}
+.focusMode .reading .quizHead h1{font-size:14px;color:var(--muted);font-weight:500}
+.focusMode .reading .stem{line-height:1.95}
+.focusMode .reading .meta{margin:8px 0 12px}
+.focusMode .reading .option{box-shadow:none}
+.focusMode .reading .quizHead{transition:transform 160ms ease-out}
+.focusMode .reading .quizHead.tucked{transform:translateY(-100%)}
+.quizHead .tools{gap:1px}
+.quizHead h1{min-width:0}
+.quiz .meta small{flex-shrink:0}
+.quiz .option span{transition:color .14s}
+.quiz main{overflow-wrap:anywhere}
+.quiz main:has(.editor.big){animation:none}
+@media(prefers-reduced-motion:no-preference){
+ @keyframes advance{from{opacity:.68;transform:translateX(var(--glide,10px))}to{opacity:1;transform:none}}
+ @keyframes appear{from{opacity:.6;transform:translateY(6px)}to{opacity:1;transform:none}}
+ @keyframes raiseSheet{from{opacity:.85;transform:translateY(16px)}to{opacity:1;transform:none}}
+ .quiz main.forward,.quiz main.reverse{animation:advance .16s ease-out}
+ .quiz main.reverse{--glide:-10px}
+ .arrive,.noteItem{animation:appear .18s ease-out}
+ .noteDialog,.sheet{animation:raiseSheet .17s cubic-bezier(.16,.74,.4,1)}
+}
+@media(prefers-reduced-motion:reduce){
+ .quizHead,.quiz .option span{transition:none!important}
+}

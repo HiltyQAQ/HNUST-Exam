@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.wasm binary
+*.apk binary
+*.zip binary
+# 保留随包发布的题库和运行时文件的原始字节。
+web/bank.js -text whitespace=cr-at-eol
+web/runner/** -text whitespace=cr-at-eol
