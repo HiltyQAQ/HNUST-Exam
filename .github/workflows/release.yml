@@ -1,0 +1,82 @@
+name: 发布安卓更新
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'HiltyQAQ/HNUST-Exam'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: 核对标签、清单和本机签名
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="${GITHUB_REF_NAME#v}"
+          file="HNUST-Exam-$version.apk"
+          apk="dist/$file"
+          json=dist/update.json
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n%s' "$apk" "$json")"
+          test "$(cat web/update-source.txt)" = "$GITHUB_REPOSITORY"
+          test "$(unzip -p "$apk" assets/update-source.txt)" = "$GITHUB_REPOSITORY"
+          test "$(jq -r .notes "$json")" = "$(cat RELEASE_NOTES.md)"
+          jq -e --arg name "$version" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$file" \
+            --arg sha "$(sha256sum "$apk" | cut -d' ' -f1)" --argjson bytes "$(stat -c %s "$apk")" \
+            '.versionName == $name and .apkUrl == $url and .sha256 == $sha and .size == $bytes
+            and .size > 0 and .size <= 104857600 and (.versionCode | type == "number")
+            and .versionCode >= 4 and (.versionCode | floor) == .versionCode' "$json"
+          code=$(jq -r .versionCode "$json")
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -x "$tools"
+          badging=$("$(dirname "$tools")/aapt2" dump badging "$apk")
+          [[ "$badging" == "package: name='cn.hnust.practice.offline' versionCode='$code' versionName='$version'"* ]]
+          cert=$("$tools" verify --print-certs "$apk" | awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')
+          test "$cert" = "17cb9d0ade2434524cb4125e3e490ee60d14676b9796dd995055fd660ab7e1ae"
+
+      - name: 校验版本递增，上传并核对草稿后发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          tag="$GITHUB_REF_NAME"
+          apk="dist/HNUST-Exam-${tag#v}.apk"
+          json=dist/update.json
+          releases=$(gh api "$repo/releases?per_page=100")
+          if jq -e 'any(.[]; (.draft or .prerelease) | not)' <<< "$releases" >/dev/null; then
+            previous=$(gh release download --pattern update.json --output -)
+            jq -e --argjson prev "$previous" '.versionCode > $prev.versionCode' "$json"
+            last="v$(jq -r .versionName <<< "$previous")"
+            test "$last" != "$tag"
+            test "$(printf '%s\n%s\n' "$last" "$tag" | sort -V | tail -1)" = "$tag"
+          fi
+          gh release create "$tag" "$apk" "$json" --verify-tag --draft \
+            --title "HNUST 刷题 $tag" --notes-file RELEASE_NOTES.md
+          draft=$(gh api "$repo/releases?per_page=100" | jq -ce --arg tag "$tag" \
+            '[.[] | select(.tag_name == $tag and .draft)] | select(length == 1) | .[0]')
+          test "$(jq '.assets | length' <<< "$draft")" = 2
+          for path in "$apk" "$json"; do
+            jq -e --arg name "$(basename "$path")" \
+              --arg digest "sha256:$(sha256sum "$path" | cut -d' ' -f1)" \
+              'any(.assets[]; .state == "uploaded" and .name == $name and .digest == $digest)' <<< "$draft"
+          done
+          gh api --method PATCH "$repo/releases/$(jq -r .id <<< "$draft")" \
+            -F draft=false -f make_latest=true --jq .html_url
