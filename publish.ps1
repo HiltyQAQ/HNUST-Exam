@@ -34,37 +34,58 @@ function Get-ReleaseHead {
         (Invoke-ReleaseTool git branch --show-current) -cne 'main') {
         throw '请在项目独立 Git 仓库的 main 分支发布。'
     }
-    $urls = @(Invoke-ReleaseTool git remote get-url --push --all origin)
-    if ($urls.Count -ne 1 -or $urls[0] -notmatch ('^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)' + [regex]::Escape($repo) + '(\.git)?$')) {
-        throw "origin 推送地址必须唯一，并指向 github.com/$repo。"
+    $pattern = '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)' + [regex]::Escape($repo) + '(\.git)?$'
+    $fetchUrls = @(Invoke-ReleaseTool git remote get-url --all origin)
+    $pushUrls = @(Invoke-ReleaseTool git remote get-url --push --all origin)
+    if ($fetchUrls.Count -ne 1 -or $fetchUrls[0] -notmatch $pattern -or
+        $pushUrls.Count -ne 1 -or $pushUrls[0] -notmatch $pattern) {
+        throw "origin 的读取和推送地址必须各自唯一，并指向 github.com/$repo。"
     }
-    if ((Invoke-ReleaseTool git status --porcelain --untracked-files=all) -or
-        (Invoke-ReleaseTool git ls-files --others --ignored --exclude-standard -- src res web)) {
+    if ((Invoke-ReleaseTool git --no-optional-locks status --porcelain --untracked-files=all) -or
+        (Invoke-ReleaseTool git ls-files --others --ignored --exclude-standard '--' src res web)) {
         throw '请先检查并提交修改，清理 src、res、web 内未跟踪的文件。'
     }
-    Invoke-ReleaseTool git ls-files --error-unmatch -- AndroidManifest.xml web/app.js web/update-source.txt RELEASE_NOTES.md build.ps1 publish.ps1 | Out-Null
+    Invoke-ReleaseTool git ls-files --error-unmatch '--' AndroidManifest.xml web/app.js web/update-source.txt RELEASE_NOTES.md build.ps1 publish.ps1 .github/workflows/release.yml | Out-Null
+    if (Invoke-ReleaseTool git ls-files '--' dist) { throw '请勿在 main 分支跟踪 dist 下的构建产物。' }
     return (Invoke-ReleaseTool git rev-parse --verify HEAD)
 }
 
 function Assert-ReleaseUpgrade {
-    # 区分首次发布和网络失败。任何查询失败都必须中止。
-    $releases = @(Invoke-ReleaseTool $gh release list -R $ghRepo --limit 1000 --json 'tagName,isDraft,isPrerelease,isLatest' | ConvertFrom-Json)
-    $stable = @($releases | Where-Object { -not $_.isDraft -and -not $_.isPrerelease })
-    if ($releases.tagName -contains $tag -or (Invoke-ReleaseTool git ls-remote --tags origin "refs/tags/$tag")) {
-        throw "$tag 已存在，请检查草稿或提升版本号。"
-    }
-    if (-not $stable.Count) { return }
-    $latest = @($stable | Where-Object isLatest)
-    if ($latest.Count -ne 1) { throw '无法确定 GitHub 最新正式版本，请检查 Releases。' }
-    foreach ($release in $stable) {
-        if ($release.tagName -notmatch '^v(\d+\.\d+\.\d+)$' -or [version]$Matches[1] -ge [version]$versionName) {
-            throw "发布版本必须高于现有正式版 $($release.tagName)。"
+    # --refs 排除带注释标签的解引用结果。查询失败时禁止继续推送。
+    $refs = @(Invoke-ReleaseTool git ls-remote --refs --tags origin 'refs/tags/v*')
+    foreach ($ref in $refs) {
+        if ($ref -cmatch '^[0-9a-f]+\s+refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$') {
+            $previous = $Matches[1]
+            if ([version]$previous -ge [version]$versionName) {
+                throw "$tag 必须高于远程已有的版本标签 v$previous。"
+            }
         }
     }
-    $previous = Invoke-ReleaseTool $gh release download $latest[0].tagName -R $ghRepo --pattern update.json --output - | ConvertFrom-Json
-    if ("v$($previous.versionName)" -cne $latest[0].tagName -or $previous.versionCode -isnot [long] -or
-        $previous.versionCode -lt 1 -or $previous.versionCode -ge $versionCode) {
-        throw '线上更新清单异常，或 versionCode 未递增。请核对版本号。'
+}
+
+function New-ReleaseCommit {
+    # 用独立索引创建 main 的子提交，附件仅出现在该版本标签中。
+    $work = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '.work'))
+    $index = Join-Path $work.FullName ('release-' + [guid]::NewGuid().ToString('N') + '.index')
+    $savedIndex = $env:GIT_INDEX_FILE
+    try {
+        $env:GIT_INDEX_FILE = $index
+        Invoke-ReleaseTool git read-tree $head
+        Invoke-ReleaseTool git add -f '--' $apk $json
+        $tree = Invoke-ReleaseTool git write-tree
+        $files = @(Invoke-ReleaseTool git diff-tree --no-commit-id --name-only -r $head $tree)
+        if ($files.Count -ne 2 -or $files -cnotcontains $apk -or $files -cnotcontains $json) {
+            throw '版本提交必须只新增本次校验的 APK 和 update.json。'
+        }
+        foreach ($file in $files) {
+            if ((Invoke-ReleaseTool git rev-parse "$($tree):$file") -cne (Invoke-ReleaseTool git hash-object --no-filters $file)) {
+                throw "Git 改变了 $file 的内容，请检查文件属性。"
+            }
+        }
+        return (Invoke-ReleaseTool git commit-tree $tree '-p' $head -m "Release $tag")
+    } finally {
+        $env:GIT_INDEX_FILE = $savedIndex
+        if (Test-Path -LiteralPath $index -PathType Leaf) { Remove-Item -LiteralPath $index }
     }
 }
 
@@ -89,6 +110,7 @@ function Assert-ReleaseApk([string] $Apk) {
 }
 
 $oldJava = $env:JAVA_HOME
+$oldIndex = $env:GIT_INDEX_FILE
 Push-Location -LiteralPath $PSScriptRoot
 try {
     $env:JAVA_HOME = $Jdk
@@ -96,7 +118,6 @@ try {
     if ($repo -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_.-]{1,100}$' -or $repo -match '/\.\.?$') {
         throw '请在 web/update-source.txt 中填写一行 GitHub 仓库名 owner/repo。'
     }
-    $ghRepo = "github.com/$repo"
     $notes = ([string](Get-Content -LiteralPath RELEASE_NOTES.md -Raw)).Trim()
     if (-not $notes -or $notes.Length -gt 4096) { throw 'RELEASE_NOTES.md 需要 1 至 4096 个字符的更新说明。' }
     $xmlText = Get-Content -LiteralPath AndroidManifest.xml -Raw
@@ -139,10 +160,9 @@ try {
     }
     $tag = "v$versionName"
     if ($Publish) {
+        # 检查仓库默认索引，退出时恢复调用者的自定义索引环境。
+        $env:GIT_INDEX_FILE = $null
         $head = Get-ReleaseHead
-        $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
-        if (-not $gh) { $gh = Join-Path $PSScriptRoot '.work/gh-tools/gh/bin/gh.exe' }
-        if (-not (Test-Path -LiteralPath $gh -PathType Leaf)) { throw '请先安装 GitHub CLI 并用 gh auth login 登录。' }
         Assert-ReleaseUpgrade
     }
     if (-not $SkipBuild) {
@@ -163,7 +183,9 @@ try {
         size        = $size
         apkUrl      = "https://github.com/$repo/releases/download/$tag/$apkName"
     }
-    $update | ConvertTo-Json | Set-Content -LiteralPath $json -Encoding utf8NoBOM
+    # 仓库统一使用 LF，保证磁盘和版本提交中的清单字节一致。
+    $content = ($update | ConvertTo-Json).Replace([Environment]::NewLine, [string][char]10) + [char]10
+    Set-Content -LiteralPath $json -Value $content -Encoding utf8NoBOM -NoNewline
     Write-Host "已验证 $apk 和 $json，SHA-256 $($update.sha256)"
     if (-not $Publish) {
         Write-Host '本地检查完成，未联网发布。正式发布前请检查更新说明，并将代码和版本号提交到 main。'
@@ -171,22 +193,12 @@ try {
     }
 
     if ((Get-ReleaseHead) -cne $head) { throw '构建期间 HEAD 已变更，请重新构建。' }
-    Invoke-ReleaseTool git -c push.followTags=false -c remote.origin.mirror=false push origin "$($head):refs/heads/main"
-    Invoke-ReleaseTool $gh release create $tag $apk $json -R $ghRepo --draft --target $head --title "HNUST 刷题 $tag" --notes-file RELEASE_NOTES.md
-    $draft = Invoke-ReleaseTool $gh release view $tag -R $ghRepo --json 'isDraft,targetCommitish,assets' | ConvertFrom-Json
-    if (-not $draft.isDraft -or $draft.targetCommitish -ne $head -or $draft.assets.Count -ne 2) {
-        throw '草稿的提交或附件数量异常，请检查 GitHub Releases。'
-    }
-    foreach ($path in $apk,$json) {
-        $file = Get-Item -LiteralPath $path
-        $asset = @($draft.assets | Where-Object name -CEQ $file.Name)
-        if ($asset.Count -ne 1 -or $asset[0].size -ne $file.Length -or $asset[0].state -ne 'uploaded') {
-            throw "草稿附件 $($file.Name) 不完整，请检查 GitHub Releases。"
-        }
-    }
-    Invoke-ReleaseTool $gh release edit $tag -R $ghRepo --draft=false --latest
-    Write-Host "已发布 https://github.com/$repo/releases/tag/$tag"
+    $commit = New-ReleaseCommit
+    Invoke-ReleaseTool git -c push.followTags=false -c remote.origin.mirror=false push --atomic origin "$($head):refs/heads/main" "$($commit):refs/tags/$tag"
+    Write-Host "已推送 main 提交 $head 和 $tag 对应的版本提交 $commit。"
+    Write-Host "请查看 GitHub Actions 的校验和发布结果 https://github.com/$repo/actions/workflows/release.yml"
 } finally {
     Pop-Location
     $env:JAVA_HOME = $oldJava
+    if ($Publish) { $env:GIT_INDEX_FILE = $oldIndex }
 }

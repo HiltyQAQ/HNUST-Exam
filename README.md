@@ -15,7 +15,7 @@
 ## 安装与更新
 
 1. 在发布页的 **Assets** 中下载 `HNUST-Exam-版本号.apk`，在手机上打开并按系统提示安装。建议保持 Android 系统 WebView 为较新版本，尤其是运行 Python 时。
-2. **已安装 1.0.1 或 1.1.0 的用户需要手动覆盖安装一次。** 在原手机、原安卓用户下选择「更新」或「覆盖安装」。若系统要求先卸载，请取消，检查安装包来源和签名。
+2. **已安装 1.1.0 或更早版本的用户需要手动覆盖安装一次。** 在原手机、原安卓用户下选择「更新」或「覆盖安装」。若系统要求先卸载，请取消，检查安装包来源和签名。
 3. 从 1.2.0 起，应用在打开或回到前台时自动检查更新，两次自动检查至少间隔 6 小时。发现新版后，可选「立即更新」「稍后」或「忽略此版」。在「我的 → 检查更新」可随时手动检查，包括已忽略的版本。
 4. 点「立即更新」后开始下载。应用会校验文件大小、SHA-256、包名、版本和签名，再打开 Android 系统安装器。首次更新时可能需要在系统设置中允许「HNUST 刷题」安装应用，返回后确认安装即可。
 
@@ -86,14 +86,15 @@ node tests/update.cjs
 
 ## 维护者发布更新
 
-仅持有原签名的维护者可发布兼容更新。请在独立 Git 仓库的 `main` 分支操作，确保 GitHub CLI 已登录，`origin` 指向 [HiltyQAQ/HNUST-Exam](https://github.com/HiltyQAQ/HNUST-Exam)，与 `web/update-source.txt` 一致。
+仅持有原签名的维护者可发布兼容更新。请在独立 Git 仓库的 `main` 分支操作，确保能用 Git 推送至 `origin`，且仓库 [HiltyQAQ/HNUST-Exam](https://github.com/HiltyQAQ/HNUST-Exam) 与 `web/update-source.txt` 一致。签名和打包在本机完成，不要将私钥或口令提交到 GitHub。
 
 1. 修改代码并将本次更新说明写入 `RELEASE_NOTES.md`，使用 1 至 4,096 个字符的纯文本。
 2. 根据当前版本选择一条命令，完成本地构建和校验。
    - **首次发布、已改好版本号或重试**　执行 `pwsh -NoProfile -File .\publish.ps1 -DryRun`，避免重复升版。已有本次构建的 APK 时可追加 `-SkipBuild`。
    - **需要提升版本号**　执行 `pwsh -NoProfile -File .\publish.ps1 -Bump patch`，例如从 1.2.0 升至 1.2.1。改用 `-Bump minor` 可从 1.2.0 升至 1.3.0。两者都会更新 `AndroidManifest.xml` 和 `web/app.js`，并将 `versionCode` 加一。
 3. 检查 `dist/HNUST-Exam-版本号.apk` 和 `dist/update.json`。确认测试通过后，将代码、版本变更和更新说明提交到本地 `main`，保持工作区干净。
-4. 执行 `pwsh -NoProfile -File .\publish.ps1 -Publish`。脚本检查线上版本和标签，重新构建，推送提交，上传 APK 和更新清单至草稿，核对提交与附件后发布为最新正式版。
+4. 执行 `pwsh -NoProfile -File .\publish.ps1 -Publish`。脚本检查远端标签，重新构建并签名，一次性推送源码和版本标签。标签指向一个比 `main` 多出两份文件的提交，只有签好的 APK 和 `update.json` 会随该标签额外保存。
+5. 打开 [发布安卓更新](https://github.com/HiltyQAQ/HNUST-Exam/actions/workflows/release.yml) 查看结果。GitHub Actions 会复核版本、签名和摘要，上传两份附件至草稿，再核对附件后发布。推送成功后，要等任务成功、[最新更新清单](https://github.com/HiltyQAQ/HNUST-Exam/releases/latest/download/update.json) 可下载，手机才能获取新版本。
 
 正式发布会重新构建，请以同一次发布生成的 APK 和清单为准。若中途失败，请先检查 GitHub Releases 中的草稿及标签。脚本不会覆盖同名版本。
 
