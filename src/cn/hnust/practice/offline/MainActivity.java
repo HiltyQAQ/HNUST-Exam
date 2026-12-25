@@ -3,6 +3,7 @@ package cn.hnust.practice.offline;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.graphics.Insets;
@@ -27,8 +28,10 @@ import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Clock;
 import java.util.Collections;
 import java.util.Locale;
 
@@ -36,13 +39,17 @@ public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final int PICK_NOTE_IMAGE = 701;
-    private static final String SYSTEM_FLOW = "hnust.systemFlow";
+    private static final int OPEN_BACKUP = 703;
+    private static final String CONFIRMED_DAY = "confirmed_day";
+    private static final String READING_MS = "notice.readingMs";
     private FrameLayout root;
     private WebView page;
-    private ValueCallback<Uri[]> imageCallback;
-    private AppUpdates updates;
+    private ValueCallback<Uri[]> fileCallback;
+    private BackupExport backup;
+    private SharedPreferences noticePreferences;
     private NoticeDialog notice;
-    private boolean needsNotice;
+    private boolean returningFromPicker;
+    private long restoredReading;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,21 +70,31 @@ public final class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::requestBack);
         }
-        updates = new AppUpdates(this, savedInstanceState);
-        needsNotice = savedInstanceState == null || !savedInstanceState.getBoolean(SYSTEM_FLOW);
+        noticePreferences = getSharedPreferences("daily_notice", MODE_PRIVATE);
+        backup = new BackupExport(this);
+        if (savedInstanceState != null) restoredReading = savedInstanceState.getLong(READING_MS, 0);
         updateColors();
+        // 仅清理旧版更新模块在应用缓存中写入的两个固定文件，保留网页存储和所有学习记录。
+        File cache = getCacheDir();
+        if (cache != null) {
+            new Thread(() -> {
+                new File(cache, "HNUST-Exam.download.apk").delete();
+                new File(cache, "HNUST-Exam.apk").delete();
+            }, "OldApkCleanup").start();
+        }
     }
 
     private void enterPractice() {
-        needsNotice = false;
         if (notice != null) {
+            // 以点击进入时的手机本地日期为准，在声明页跨过午夜也不会重复弹窗。
+            String today = DailyNotice.today(Clock.systemDefaultZone());
+            noticePreferences.edit().putString(CONFIRMED_DAY, today).apply();
             notice.dismiss();
             notice = null;
         }
         // 首次进入才加载网页。切回应用时只恢复原页面，保留输入框和未保存的图文笔记。
         if (page == null) showPage();
         else page.onResume();
-        updates.resume();
     }
 
     private void showPage() {
@@ -93,51 +110,55 @@ public final class MainActivity extends Activity {
         settings.setBlockNetworkLoads(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        page.setWebChromeClient(new NoteImages());
+        page.setWebChromeClient(new LocalFiles());
         page.setWebViewClient(new LocalAssets(getAssets()));
         page.loadUrl(HOME);
     }
 
-    boolean isCommunityPage(WebView view) {
-        return view != null && view == page && !isFinishing() && !isDestroyed()
+    boolean isCurrentPage(WebView view) {
+        return view != null && page == view && !isFinishing() && !isDestroyed()
                 && view.isAttachedToWindow() && HOME.equals(view.getUrl());
     }
 
-    private final class NoteImages extends WebChromeClient {
-        // 仅允许包内主页发起固定操作，目标地址由原生端读取。
+    private final class LocalFiles extends WebChromeClient {
         @Override
-        public boolean onJsPrompt(WebView view, String url, String message, String defaultValue,
+        public boolean onJsPrompt(WebView view, String url, String message, String command,
                                   JsPromptResult result) {
-            if (view == page && HOME.equals(view.getUrl()) && HOME.equals(url)
-                    && "hnust:community".equals(message)) {
-                CommunityBridge.submit(MainActivity.this, view, defaultValue, result);
-                return true;
-            }
-            if (view == page && HOME.equals(view.getUrl()) && HOME.equals(url)
-                    && "hnust:check-update".equals(message)) {
-                result.confirm("ok");
-                updates.check(true);
-                return true;
-            }
-            return super.onJsPrompt(view, url, message, defaultValue, result);
+            if (!"hnust:backup".equals(message)) return super.onJsPrompt(view, url, message, command, result);
+            boolean valid = isCurrentPage(view) && HOME.equals(url) && fileCallback == null;
+            result.confirm(valid && backup.accept(view, command) ? "ok" : "invalid");
+            return true;
         }
 
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                          FileChooserParams params) {
-            if (view != page || !HOME.equals(view.getUrl()) || imageCallback != null
+            if (!isCurrentPage(view) || fileCallback != null || backup.active()
                     || params.getMode() != FileChooserParams.MODE_OPEN) return false;
             boolean acceptsImage = false;
             for (String type : params.getAcceptTypes()) {
                 if (type.startsWith("image/")) acceptsImage = true;
+                else if (!type.isEmpty() && !"*/*".equals(type)) return false;
             }
-            if (!acceptsImage) return false;
-            imageCallback = callback;
-            // 一次只选一张，交给系统授予临时读取权，图片由页面存入本地笔记。
-            if (Build.VERSION.SDK_INT >= 33 && openPicker(new Intent(MediaStore.ACTION_PICK_IMAGES))) {
+            fileCallback = callback;
+            if (!acceptsImage) {
+                Intent document = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                        .setType("*/*");
+                if (!openPicker(document, OPEN_BACKUP)) {
+                    finishPicking(null);
+                    Toast.makeText(MainActivity.this, "无法打开系统文件选择器", Toast.LENGTH_SHORT).show();
+                }
                 return true;
             }
-            if (!openPicker(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE))) {
+            // 一次只选一张，交给系统授予临时读取权，图片由页面存入本地笔记。
+            if (Build.VERSION.SDK_INT >= 33 && openPicker(
+                    new Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), PICK_NOTE_IMAGE)) {
+                return true;
+            }
+            if (!openPicker(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("image/*"), PICK_NOTE_IMAGE)) {
                 finishPicking(null);
                 Toast.makeText(MainActivity.this, "无法打开系统图片选择器", Toast.LENGTH_SHORT).show();
             }
@@ -146,58 +167,64 @@ public final class MainActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation")
-    private boolean openPicker(Intent intent) {
+    boolean openPicker(Intent intent, int code) {
         try {
-            startActivityForResult(intent.setType("image/*"), PICK_NOTE_IMAGE);
+            startActivityForResult(intent, code);
             return true;
         } catch (ActivityNotFoundException | SecurityException unavailable) {
             return false;
         }
     }
 
-    private void finishPicking(Uri image) {
-        ValueCallback<Uri[]> callback = imageCallback;
-        imageCallback = null;
-        if (callback != null) callback.onReceiveValue(image == null ? null : new Uri[] {image});
+    private void finishPicking(Uri uri) {
+        ValueCallback<Uri[]> callback = fileCallback;
+        fileCallback = null;
+        if (callback != null) callback.onReceiveValue(uri == null ? null : new Uri[] {uri});
     }
 
     @Override
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == AppUpdates.INSTALL_SETTINGS) {
-            updates.returnedFromSettings();
+        if (requestCode == BackupExport.CREATE_BACKUP) {
+            backup.selected(resultCode, data);
             return;
         }
-        if (requestCode != PICK_NOTE_IMAGE || imageCallback == null) return;
+        if ((requestCode != PICK_NOTE_IMAGE && requestCode != OPEN_BACKUP) || fileCallback == null) return;
         if (resultCode != RESULT_OK || data == null) {
             finishPicking(null);
             return;
         }
-        Uri image = data.getData();
-        if (image == null && data.getClipData() != null && data.getClipData().getItemCount() == 1) {
-            image = data.getClipData().getItemAt(0).getUri();
+        Uri uri = data.getData();
+        if (uri == null && data.getClipData() != null && data.getClipData().getItemCount() == 1) {
+            uri = data.getClipData().getItemAt(0).getUri();
         }
-        final Uri selected = image;
-        final ValueCallback<Uri[]> pending = imageCallback;
-        // 第三方图库可能返回非图片或已失效的 URI。查询提供方时不阻塞界面线程。
+        final Uri selected = uri;
+        final ValueCallback<Uri[]> pending = fileCallback;
+        final boolean document = requestCode == OPEN_BACKUP;
+        // 仅接受系统返回的单个 content URI。查询文件提供方时不阻塞界面线程。
         new Thread(() -> {
             boolean valid = false;
             if (selected != null && "content".equals(selected.getScheme()) && selected.getAuthority() != null) {
                 try {
-                    String mime = getContentResolver().getType(selected);
-                    valid = mime != null && mime.startsWith("image/") && !mime.contains("svg");
+                    if (document) {
+                        valid = BackupExport.readable(MainActivity.this, selected);
+                    } else {
+                        String mime = getContentResolver().getType(selected);
+                        valid = mime != null && mime.startsWith("image/") && !mime.contains("svg");
+                    }
                 } catch (RuntimeException unavailable) {
-                    // 读取授权失效或提供方异常，统一按选图失败处理。
+                    // 文件被移除或读取授权失效。
                 }
             }
             final Uri result = valid ? selected : null;
             runOnUiThread(() -> {
-                if (imageCallback != pending) return;
+                if (fileCallback != pending) return;
                 finishPicking(result);
-                if (result == null) Toast.makeText(this, "无法读取该图片，请换一张重试", Toast.LENGTH_SHORT).show();
+                if (result == null) Toast.makeText(this, document
+                        ? "文件无法读取或超过 96 MiB" : "无法读取该图片，请换一张重试", Toast.LENGTH_SHORT).show();
             });
-        }, "NoteImageCheck").start();
+        }, "LocalFileCheck").start();
     }
 
     @Override
@@ -236,7 +263,7 @@ public final class MainActivity extends Activity {
     }
 
     private void requestBack() {
-        if (needsNotice || page == null) return;
+        if (notice != null || page == null) return;
         // 先让网页关闭弹窗或返回上一页，主页返回时保留任务和答题进度。
         page.evaluateJavascript("typeof window.appBack==='function' && window.appBack()===true",
                 handled -> {
@@ -248,51 +275,37 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
-        state.putBoolean(SYSTEM_FLOW, inSystemFlow());
-        updates.saveState(state);
+        if (notice != null) state.putLong(READING_MS, notice.readingMillis());
         super.onSaveInstanceState(state);
-    }
-
-    private boolean inSystemFlow() {
-        return imageCallback != null || updates.inSystemFlow();
     }
 
     @Override
     protected void onPause() {
         if (notice != null) notice.pauseReading();
-        updates.pause();
+        returningFromPicker = fileCallback != null || backup.choosing();
         if (page != null) page.onPause();
         super.onPause();
     }
 
     @Override
-    protected void onStop() {
-        // 仅在真正离开应用后重新展示。授权安装与图片选择属于应用内发起的连续操作。
-        if (!isChangingConfigurations() && !inSystemFlow()) {
-            needsNotice = true;
-            if (notice != null) notice.resetReading();
-        }
-        super.onStop();
-    }
-
-    @Override
     protected void onResume() {
         super.onResume();
-        if (!needsNotice) {
-            enterPractice();
-            return;
+        // 系统选图、导入与导出可能跨日，先完成用户操作，下次正常切回时再检查日期。
+        boolean picker = returningFromPicker;
+        returningFromPicker = false;
+        if (notice == null && DailyNotice.shouldShow(noticePreferences.getString(CONFIRMED_DAY, ""),
+                Clock.systemDefaultZone(), picker)) {
+            notice = new NoticeDialog(this, this::enterPractice, restoredReading);
         }
-        if (notice == null) {
-            updates.hideForNotice();
-            notice = new NoticeDialog(this, this::enterPractice);
-        }
-        notice.resumeReading();
+        restoredReading = 0;
+        if (notice != null) notice.resumeReading();
+        else enterPractice();
     }
 
     @Override
     protected void onDestroy() {
         if (notice != null) notice.dismiss();
-        updates.destroy();
+        backup.destroy();
         finishPicking(null);
         if (page != null) {
             root.removeView(page);
@@ -338,7 +351,11 @@ public final class MainActivity extends Activity {
 
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-            if (page == view) finishPicking(null);
+            if (page == view) {
+                backup.destroy();
+                backup = new BackupExport(MainActivity.this);
+                finishPicking(null);
+            }
             root.removeView(view);
             view.destroy();
             if (page == view) {

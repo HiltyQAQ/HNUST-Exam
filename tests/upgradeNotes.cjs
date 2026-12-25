@@ -1,6 +1,6 @@
 'use strict';
 // 在同一隔离浏览器中切换两版 APK 的 assets，测试同源升级，不访问用户的实际数据。
-// LEGACY_ASSETS 指向 1.1.0 或 1.2.0 的 assets，TEST_ASSETS 指向新版 assets（默认用 web）。
+// LEGACY_ASSETS 指向 1.1.0、1.2.0 或 1.3.0 的 assets，TEST_ASSETS 指向新版 assets（默认用 web）。
 const {chromium}=require('playwright-core');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
@@ -35,8 +35,8 @@ async function readNotes(page){
 
 async function test(){
   const source=dir=>fs.readFileSync(path.join(dir,'app.js'),'utf8');
-  const legacyVersion=source(oldDir).match(/安卓个人练习版 (1\.[12]\.0)/)?.[1];
-  assert.ok(legacyVersion,'需要旧版 1.1.0 或 1.2.0 的 assets');
+  const legacyVersion=source(oldDir).match(/安卓个人练习版 (1\.[123]\.0)/)?.[1];
+  assert.ok(legacyVersion,'需要旧版 1.1.0、1.2.0 或 1.3.0 的 assets');
   const version=source(newDir).match(/安卓个人练习版 (\d+\.\d+\.\d+)/)?.[1];
   assert.ok(version&&version!==legacyVersion,'请提供新版 assets');
   const browser=await chromium.launch({channel:'chrome'});
@@ -67,6 +67,15 @@ async function test(){
       return out;
     });
     await p.goto(origin+'index.html');
+    if(legacyVersion==='1.3.0'){
+      // 通过旧版正常保存流程生成带公开标记的图文笔记，只模拟成功回执，绝不连接社区服务。
+      await p.evaluate(()=>{
+        window.community.call=async body=>{
+          if(body.op!=='publish')throw Error('unexpected old-version action');
+          return {ok:true};
+        };
+      });
+    }
     const oldIds=await ids(),cases=[];
     for(const lang of ['c','py']){
       await click('lang:'+lang);await click('seq');
@@ -79,6 +88,7 @@ async function test(){
       if(lang==='c'){
         await p.setInputFiles('#noteFile',path.join(__dirname,'../docs/HNUST.png'));
         await p.waitForSelector('.attach img');
+        if(legacyVersion==='1.3.0')await p.check('#noteShare');
       }
       await click('note:save');await p.waitForSelector('.noteCopy');
       await click('next');cases.push({lang,id,first,second:await stem(),wrong,text});
@@ -94,6 +104,7 @@ async function test(){
       assert.equal(note.text,text);
       assert.equal(note.photos.length,lang==='c'?1:0);
       if(lang==='c')assert.ok(note.photos[0].bytes.length>0);
+      if(legacyVersion==='1.3.0'&&lang==='c')assert.equal(note.share,'public');
     }
 
     // 仅更换静态资源，不手工写入或恢复 localStorage 和 IndexedDB。
@@ -111,6 +122,7 @@ async function test(){
       await p.waitForSelector('#qNotes [data-a="note:new"]');
       assert.equal(await p.locator('#feedback,.noteItem,.notePhotos img').count(),0,'重做时提前显示答案或旧笔记');
       await click('choose:'+wrong);await p.waitForSelector('.noteCopy');
+      assert.equal(await p.locator('#peerNotes,.shareState,.shareChoice').count(),0,'本机版不应显示旧版互通状态');
       assert.equal(await p.locator('.noteCopy').textContent(),text);
       assert.equal(await p.locator('.notePhotos img').count(),lang==='c'?1:0);
       if(lang==='c'){

@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
 
-      - name: 核对标签、清单和本机签名
+      - name: 核对标签、旧版兼容清单、离线要求和签名
         shell: bash
         run: |
           set -euo pipefail
@@ -52,15 +52,15 @@ jobs:
           apk="dist/$file"
           json=dist/update.json
           test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n%s' "$apk" "$json")"
-          test "$(cat web/update-source.txt)" = "$GITHUB_REPOSITORY"
-          test "$(unzip -p "$apk" assets/update-source.txt)" = "$GITHUB_REPOSITORY"
+          # 保留旧版读取的 update.json，仓库地址只用于发布，不再从 APK 中读取。
           test "$(jq -r .notes "$json")" = "$(cat RELEASE_NOTES.md)"
           jq -e --arg name "$version" \
             --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$file" \
             --arg sha "$(sha256sum "$apk" | cut -d' ' -f1)" --argjson bytes "$(stat -c %s "$apk")" \
             '.versionName == $name and .apkUrl == $url and .sha256 == $sha and .size == $bytes
             and .size > 0 and .size <= 104857600 and (.versionCode | type == "number")
-            and .versionCode >= 4 and (.versionCode | floor) == .versionCode' "$json"
+            and .versionCode >= 6 and (.versionCode | floor) == .versionCode' "$json"
+          test "$(printf '%s\n%s\n' 1.4.0 "$version" | sort -V | head -1)" = 1.4.0
           code=$(jq -r .versionCode "$json")
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
@@ -74,6 +74,23 @@ jobs:
           "$tools/apksigner" verify --print-certs -v "$apk" | tee "$RUNNER_TEMP/certs.txt"
           cert=$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/certs.txt")
           test "$cert" = "17cb9d0ade2434524cb4125e3e490ee60d14676b9796dd995055fd660ab7e1ae"
+
+          # 检查实际打包的清单、资源及所有 DEX。解包或读取失败也会终止发布。
+          "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > "$RUNNER_TEMP/release-manifest.txt"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/release-files.txt"
+          unzip -p "$apk" 'classes*.dex' > "$RUNNER_TEMP/release-code.dex"
+          if grep -Eq 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE|REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES)\b|\.UpdateProvider\b' "$RUNNER_TEMP/release-manifest.txt"; then
+            echo '离线版 APK 含联网、安装权限或旧更新组件'
+            exit 1
+          fi
+          if grep -Eiq '^assets/(.*/)?((update|community)-source\.txt|community\.(js|css)|learning\.js)$' "$RUNNER_TEMP/release-files.txt"; then
+            echo '离线版 APK 残留旧更新或社区文件'
+            exit 1
+          fi
+          if LC_ALL=C grep -aEq 'Lcn/hnust/practice/offline/(AppUpdates|CommunityBridge|UpdateProvider|UpdateRequest|Release)[;$]' "$RUNNER_TEMP/release-code.dex"; then
+            echo '离线版 APK 残留旧更新或社区原生组件'
+            exit 1
+          fi
 
       - name: 校验版本递增，上传并核对草稿后发布
         env:

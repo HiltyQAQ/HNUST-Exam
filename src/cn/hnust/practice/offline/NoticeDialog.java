@@ -2,13 +2,11 @@ package cn.hnust.practice.offline;
 
 import android.app.Activity;
 import android.app.Dialog;
-import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.net.Uri;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
@@ -19,7 +17,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -29,41 +26,26 @@ final class NoticeDialog extends Dialog {
     private static final String REPO = "https://github.com/HiltyQAQ/HNUST-Exam";
     private final Activity activity;
     private final Runnable enter;
-    private final ReadingTime reading = new ReadingTime();
+    private final DailyNotice.ReadingTime reading;
     private final Runnable tick = this::updateClock;
     private boolean foreground, focused, dark;
     private int heading, body, blue;
     private ScrollView scroll;
     private Button action;
 
-    NoticeDialog(Activity activity, Runnable enter) {
+    NoticeDialog(Activity activity, Runnable enter, long restoredReading) {
         super(activity, android.R.style.Theme_Material_Light_NoActionBar);
         this.activity = activity;
         this.enter = enter;
+        this.reading = new DailyNotice.ReadingTime(restoredReading);
         setCancelable(false);
         setCanceledOnTouchOutside(false);
         setTitle("HNUST 刷题使用声明");
         refreshLayout();
     }
 
-    /** 只累计窗口在前台且可见的时间。失焦暂停，真正离开应用后重新计时。 */
-    static final class ReadingTime {
-        static final long REQUIRED = 5000;
-        private long elapsed;
-        private long since = -1;
-
-        void start(long now) { if (since < 0) since = now; }
-        long remaining(long now) {
-            return Math.max(0, REQUIRED - elapsed - (since < 0 ? 0 : now - since));
-        }
-        void pause(long now) {
-            elapsed = REQUIRED - remaining(now);
-            since = -1;
-        }
-        void reset() {
-            elapsed = 0;
-            since = -1;
-        }
+    long readingMillis() {
+        return DailyNotice.ReadingTime.REQUIRED - reading.remaining(SystemClock.uptimeMillis());
     }
 
     void resumeReading() {
@@ -75,12 +57,6 @@ final class NoticeDialog extends Dialog {
     void pauseReading() {
         foreground = false;
         updateClock();
-    }
-
-    void resetReading() {
-        reading.reset();
-        scroll.scrollTo(0, 0);
-        displayTime(ReadingTime.REQUIRED);
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -166,7 +142,7 @@ final class NoticeDialog extends Dialog {
         content.addView(text, MATCH_PARENT, WRAP_CONTENT);
         text.addView(label("使用声明", 25, heading, true));
         paragraph(text, "HNUST 刷题由个人维护，免费开源，不代表湖南科技大学或原仿真平台。");
-        paragraph(text, "你可以离线练习 C 语言和 Python，模拟考试、重做错题、记录图文笔记，也可以在手机上运行代码。答题进度和私人笔记保存在本机。");
+        paragraph(text, "你可以离线练习 C 语言和 Python，模拟考试、重做错题、记录图文笔记，也可以在手机上运行代码。");
 
         LinearLayout privacy = vertical();
         privacy.setPadding(dp(16), dp(14), dp(16), dp(16));
@@ -174,17 +150,17 @@ final class NoticeDialog extends Dialog {
         LinearLayout.LayoutParams inset = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         inset.topMargin = dp(18);
         text.addView(privacy, inset);
-        privacy.addView(label("笔记互通与统计", 17, blue, true));
-        paragraph(privacy, "「我的」中的「笔记互通」默认开启。只有你主动选择分享的图文笔记才会公开，旧笔记不会自动公开。");
-        paragraph(privacy, "开启时，应用按匿名安装标识统计题号和作答对错，不上传答案正文。你可以随时关闭「笔记互通」，停止分享和统计。");
+        privacy.addView(label("离线使用与数据保存", 17, blue, true));
+        paragraph(privacy, "本版本不申请联网权限，不上传答题记录、笔记或图片。进度、错题、收藏和图文笔记保存在本机。");
+        paragraph(privacy, "卸载应用或清除应用数据会删除本机记录。更新时请保留原应用，直接覆盖安装。");
 
         section(text, "题库与许可");
         paragraph(text, "题库整理自 HNUST 仿真平台 1.2.5 的公开学习资料。答案、解析和判题结果仅供复习参考。");
         paragraph(text, "MIT 许可仅适用于本项目的原创代码。题目、配图、模板和原解析的权利归各自权利人所有。JSCPP、MicroPython 等第三方组件沿用各自许可。");
         section(text, "项目与反馈");
-        paragraph(text, "欢迎在 GitHub 查看源码，通过 Issues 反馈题目错误、使用问题或建议。");
-        link(text, "HiltyQAQ/HNUST-Exam  ↗", REPO);
-        link(text, "提交反馈 · Issues  ↗", REPO + "/issues");
+        paragraph(text, "长按复制网址，可在浏览器中查看 GitHub 源码或通过 Issues 反馈问题。");
+        address(text, REPO);
+        address(text, REPO + "/issues");
         section(text, "特别感谢");
         paragraph(text, "Codex、Deepseek harness、Antigravity");
 
@@ -239,18 +215,12 @@ final class NoticeDialog extends Dialog {
         parent.addView(view);
     }
 
-    private void link(LinearLayout parent, String title, String address) {
-        TextView view = label(title, 15, blue, true);
+    private void address(LinearLayout parent, String url) {
+        TextView view = label(url, 14, blue, false);
         view.setGravity(Gravity.CENTER_VERTICAL);
         view.setMinHeight(dp(48));
-        view.setOnClickListener(v -> {
-            try {
-                activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address)));
-            } catch (RuntimeException unavailable) {
-                Toast.makeText(activity, "无法打开浏览器，请在 GitHub 搜索 HiltyQAQ/HNUST-Exam",
-                        Toast.LENGTH_LONG).show();
-            }
-        });
+        view.setTextIsSelectable(true);
+        view.setLinksClickable(false);
         parent.addView(view);
     }
 

@@ -9,8 +9,7 @@ for(const p of papers)for(const id of p.ids)paperById[id]=p;
 const types=['单选','判断','填空','程序填空','程序改错','程序设计'];
 const typeIcons=['radio','judge','edit','terminal','bug','code'];
 const languages={c:'C 语言',py:'Python'};
-const community=window.community;
-const names={fragile:'大家的易错题',high:'高难度',medium:'中难度',low:'低难度',wrong:'错题本',stars:'收藏夹',recent:'练习记录'};
+const names={due:'到期复习',repeat:'反复做错',low:'低难度',medium:'中难度',high:'高难度',wrong:'错题本',stars:'收藏夹',recent:'练习记录'};
 const letters='ABCD';
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const label=t=>t.includes('程序')?t:t+'题';
@@ -35,10 +34,12 @@ function drop(k){try{localStorage.removeItem(key+k)}catch{}}
 const pref=read('pref',{lang:'c',size:1,theme:'auto',wrap:true});
 const results=read('results',{}),stars=read('stars',{}),history=read('exams',[]);
 const notes=createNotes({esc,btn,toast});
+const backup=createBackup({btn,esc,byId,icon});
 // 只有本轮实际提交的答案才解锁笔记。内存标记不会写入旧进度，也不会由上次答题记录恢复。
 const submitted=new WeakSet();
 const reduceMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scrollBehavior=()=>reduceMotion()?'auto':'smooth';
+let bookQuery='',bookIds=[],searchTimer,searchVersion=0;
 let notebook=[],bookId='',bookOffset=0,notebookPending=false;
 let lang=pref.lang,tab=0,page='main',catalog=0,group='wrong',keyword='',session=null,modal='',viewOffset=0,filterType='',lastY=0;
 let countChoice=20,minutes=30,queryLimit=40,labResult=null,runToken=0;
@@ -47,8 +48,9 @@ const subject=()=>courses[lang];
 const subjectPapers=()=>papers.filter(p=>p.lang===lang);
 const asIds=qs=>qs.map(q=>q.id);
 const done=ids=>ids.reduce((n,id)=>n+Number(!!results[id]),0);
-const learning=createLearning({community,subject,btn,ib});
-const listIds=mode=>learning.group(mode)?learning.ids(mode):Object.keys(mode==='stars'?stars:results)
+const study=createStudy({read,save,results,byId,subject,btn,shuffle});
+let shownDay=study.day();
+const listIds=mode=>study.ids(mode)||Object.keys(mode==='stars'?stars:results)
  .filter(id=>byId[id]&&byId[id].lang===lang&&(mode!=='wrong'||!results[id].ok))
  .sort((a,b)=>mode==='stars'?stars[b]-stars[a]:results[b].at-results[a].at);
 function shuffle(list){
@@ -88,6 +90,7 @@ function home(){
  ${btn('seq',(n===len?'再练一遍':read('pos'+lang,null)||n?'继续练习':'开始练习')+icon('arrow',18),'start')}
  </section>
  <div class="shortcuts">${shortcuts.map(([a,i,t],k)=>btn(a,badge(i,k)+t)).join('')}</div>
+ ${study.home(lang)}
  ${activity?btn(exam?'exam':'resume',icon('clock',19)+`<span>${exam?'未交卷':'上次练到'} · ${esc(activity.title)}</span><small>${activity.i+1} / ${activity.ids.length}</small>`+icon('next',15),'resume'):''}
  </div><div class="kinds">
  ${titleRow('按题型练习',btn('topics','按知识点'+icon('next',15),'link'))}
@@ -121,10 +124,10 @@ function stat(n,text){return `<div><strong>${n}</strong><small>${text}</small></
 function account(){
  const ids=listIds('recent'),wrongs=listIds('wrong').length;
  const exams=history.filter(e=>e.lang===lang);
- const links=[['list:recent','clock','练习记录',ids.length],['list:wrong','wrong','错题本',wrongs],['list:stars','star','收藏夹',listIds('stars').length],['notebook','notebook','我的笔记',''],['settings','sliders','显示设置',''],['checkUpdate','update','检查更新','当前版本 1.3.0'],['about','info','关于应用','']];
+ const links=[['list:recent','clock','练习记录',ids.length],['list:wrong','wrong','错题本',wrongs],['list:stars','star','收藏夹',listIds('stars').length],['notebook','notebook','我的笔记',''],['settings','sliders','显示设置',''],['backup','update','备份与恢复','本地文件'],['about','info','关于应用','']];
  return header('我的')+`<main>${switcher()}
  <div class="card stats">${stat(ids.length,'已练题数')}${stat(ids.length?Math.round(100*(ids.length-wrongs)/ids.length)+'%':'—','最近作答正确率')}${stat(exams.length,'模考次数')}</div>
- ${learning.card()}
+ ${study.panel(lang)}
  <div class="card rows">${links.map(([a,i,t,n],k)=>btn(a,`${badge(i,[0,2,3,1,4,0,5][k])}<b>${t}</b><small>${n}</small>${icon('next',16)}`,'row')).join('')}</div>
  ${titleRow('模考记录','<small>最近 20 次</small>')}
  <div class="card rows">${exams.length?exams.map(e=>btn('report:'+history.indexOf(e),`${badge('chart',1)}<b>${dateOf(e.end)} · ${e.ids.length} 题</b><em>${e.score} 分</em>${icon('next',16)}`,'row')).join(''):'<p class="hint">交卷后可以在这里查看成绩和逐题解析。</p>'}</div>
@@ -147,15 +150,15 @@ function matched(){
 function found(){
  const ids=matched(),isSearch=page==='search';
  if(!ids.length){
- if(learning.group(group)&&!filterType&&!isSearch)return empty('chart','暂无符合条件的题目',group==='fragile'?'至少 5 人作答且正确率低于 60% 的题目会显示在这里。':'可以尝试其他难度。','back','返回');
+ if(!filterType&&!isSearch&&group==='due')return empty('clock','今天的复习已完成','新错题明天出现。想马上重做，可以打开错题本。','list:wrong','查看错题本');
+ if(!filterType&&!isSearch&&group==='repeat')return empty('repeat','暂无反复错题','同一道题累计错两次就会出现在这里。');
  const s=filterType||isSearch?['search','没有匹配的题目','试试其他关键词或题型。','']:group==='stars'?['star','还没有收藏','答题时点右上角的星标，就能在这里回看。']:group==='wrong'?['radio','暂时没有错题','答错的题会自动收录，重做答对后移出。']:['clock','还没有练习记录','完成第一题后，就可以在这里回顾了。'];
  return empty(...s);
  }
  return titleRow('共 '+ids.length+' 题',btn('fromList:0',(isSearch?'开始练习':group==='wrong'?'全部重做':'依次练习')+icon('arrow',17),'link'))+
  `<div class="card rows">${ids.slice(0,queryLimit).map((id,i)=>{
- const q=byId[id],r=results[id],v=community.stats(id);
- const metric=v?'<small class="recordRate">'+community.level(q)+'难度 · 正确率 '+community.percent(v.correct,v.total)+(community.fragile(id)?' · 易错题':'')+'</small>':'';
- return btn('fromList:'+i,`<div><small>${label(q.type)} · ${esc(q.tags[0]||'综合')}</small>${r?`<small class="${r.ok?'good':'bad'}">${r.ok?'已答对':'待复习'}</small>`:''}</div><span>${esc(q.stem.slice(0,140))}</span>${metric}`,'record')
+ const q=byId[id],r=results[id];
+ return btn('fromList:'+i,`<div><small>${label(q.type)} · ${esc(q.tags[0]||'综合')}</small>${r?`<small class="${r.ok?'good':'bad'}">${group==='repeat'?'错 '+study.mistakes(r)+' 次':group==='due'?'待复习':r.ok?'已答对':'待复习'}</small>`:''}</div><span>${esc(q.stem.slice(0,140))}</span>`,'record')
  }).join('')}</div>${ids.length>queryLimit?btn('more','加载更多','soft full'):''}`;
 }
 
@@ -166,18 +169,51 @@ async function openNotebook(y=0){
  try{
   const ids=await notes.questionIds();
   if(course!==lang||!(page==='bookDetail'||(page==='main'&&tab===3))||notes.active())return;
-  notebook=ids.filter(id=>byId[id]&&byId[id].lang===lang);
+  bookIds=ids.filter(id=>byId[id]&&byId[id].lang===lang);
+  const matches=await filterNotes(bookQuery);
+  if(course!==lang||!(page==='bookDetail'||(page==='main'&&tab===3))||notes.active()||backup.active())return;
+  notebook=matches;
   page='notebook';render(y);
  }catch{toast('笔记暂时无法读取，请重试')}
  finally{notebookPending=false}
 }
+async function filterNotes(term){
+ const needle=term.toLowerCase().trim();
+ if(!needle)return bookIds;
+ const found=await notes.search(needle);
+ return bookIds.filter(id=>{
+  const q=byId[id];
+  return found.has(id)||[q.stem,...q.tags].some(t=>t.toLowerCase().includes(needle));
+ });
+}
+function searchNotebook(field){
+ const version=++searchVersion;
+ bookQuery=field.value;queryLimit=40;
+ clearTimeout(searchTimer);
+ const container=$('#noteResults');
+ container.innerHTML='<p class="hint">正在查找…</p>';
+ // 防止连续输入或退回上页后，较慢的旧检索结果替换当前列表。
+ searchTimer=setTimeout(async()=>{
+  try{
+   const matches=await filterNotes(bookQuery);
+   if(version!==searchVersion||!container.isConnected)return;
+   notebook=matches;
+   container.innerHTML=bookResults();
+  }catch{if(version===searchVersion&&container.isConnected)container.innerHTML='<p class="hint">检索失败，请重试。</p>'}
+ },160);
+}
 function bookPage(){
  const head=header('我的笔记',`<small>${languages[lang]}</small>`,true);
- if(!notebook.length)return head+`<main>${empty('notebook','还没有笔记','在题目下方点「记笔记」，写下思路或添加图片。')}</main>`;
- return head+`<main>${titleRow('共 '+notebook.length+' 道题')}<div class="card rows">${notebook.slice(0,queryLimit).map((id,i)=>{
+ if(!bookIds.length)return head+`<main>${empty('notebook','还没有笔记','在题目下方点「记笔记」，写下思路或添加图片。')}</main>`;
+ return head+`<main><label class="searchbox">${icon('search',20)}<input id="bookQuery" type="search" placeholder="搜索笔记正文、题干或知识点" aria-label="搜索我的笔记" autocomplete="off" value="${esc(bookQuery)}"></label>
+ <div id="noteResults" aria-live="polite">${bookResults()}</div></main>`;
+}
+function bookResults(){
+ if(!notebook.length)return empty('search','没有匹配的笔记','换个关键词，或清空搜索框查看全部笔记。','');
+ return `${titleRow('共 '+notebook.length+' 道题')}<div class="card rows">${notebook.slice(0,queryLimit).map((id,i)=>{
   const q=byId[id];
   return btn('noted:'+i,`<div><small>${label(q.type)} · ${esc(q.tags[0])}</small>${icon('notebook',17)}</div><span>${esc(q.stem.slice(0,140))}</span>`,'record');
- }).join('')}</div>${notebook.length>queryLimit?btn('moreNotes','加载更多','soft full'):''}</main>`;
+ }).join('')}</div>${notebook.length>queryLimit?btn('moreNotes','加载更多','soft full'):''}`;
 }
 function bookDetail(){
  const q=byId[bookId];
@@ -234,24 +270,25 @@ function leaveQuiz(){
  const source=session.source||'main';session=null;
  page=source;close();render(viewOffset);
 }
-function scoreQuestion(id,ok){
- const old=results[id];
- results[id]={ok,at:Date.now(),tries:(old&&old.tries||0)+1};
-}
+// 更正同一次自评只改变判定，不重复累计答题和错误次数。
+const originals=new WeakMap();
 function grade(ok){
- const a=answerFor(cur().id);
+ const id=cur().id,a=answerFor(id);
  if(a.ok!==undefined&&a.ok===ok&&!a.notSaved)return;
- const old=results[cur().id];
- if(a.ok===undefined||a.notSaved)scoreQuestion(cur().id,ok);
- else results[cur().id]={...old,ok};
+ const old=results[id],attempt=originals.get(a)||{before:old,applied:old,at:Date.now()};
+ // 离开模考后仍会自动交卷。旧练习的自评不能覆盖随后结算的同题成绩。
+ if(attempt.applied!==old){toast('此题已有更新的模考记录，请点重做再答');return false}
+ results[id]=study.score(attempt.before,ok,attempt.at);
  a.ok=ok;a.checked=true;submitted.add(a);
  if(!save('results',results)){
   if(old)results[cur().id]=old;else delete results[cur().id];
   a.notSaved=true;
   return;
  }
+ attempt.applied=results[id];originals.set(a,attempt);
+ study.mark([id],attempt.at);
  delete a.notSaved;storeSession();
- community.record([{qid:cur().id,ok}]);
+ return true;
 }
 // 保留大小写和字符串内空格，避免误判 Python/C 的大小写和输出内容。
 function norm(s){return String(s).replace(/\r\n?/g,'\n').trim()}
@@ -357,7 +394,7 @@ function quiz(){
  const primaryAct=!s.exam&&!a.checked&&!q.options.length?'submit':last?'finish':'next';
  return `<div class="quiz">
  <div class="quizHead">${header(s.title,tools,true)}${progress(s.i+1,s.ids.length)}</div>
- <main><div class="meta"><em>${label(q.type)}</em><small class="${s.exam?'examClock':'difficulty'}" ${s.exam?'':'data-metric="'+q.id+'"'}>${s.exam?'<span id="time"></span>':community.metric(q)}</small>${btn('grid',`<strong>${s.i+1}</strong> / ${s.ids.length} ${icon('grid',16)}`,'counter')}</div>
+ <main><div class="meta"><em>${label(q.type)}</em><small class="${s.exam?'examClock':'difficulty'}">${s.exam?'<span id="time"></span>':esc(q.difficulty)}</small>${btn('grid',`<strong>${s.i+1}</strong> / ${s.ids.length} ${icon('grid',16)}`,'counter')}</div>
  <div class="question">${stemText(q)}
  ${(q.images||[]).map(img=>`<figure><figcaption>${esc(img.label)}</figcaption><img alt="${esc(img.label)}" src="${esc(img.src)}"></figure>`).join('')}
  ${q.template&&!judge?codeBlock(q.template):''}
@@ -365,7 +402,6 @@ function quiz(){
  ${q.template&&!judge?runTools(a.stdin):''}
  ${!a.checked&&!s.exam&&!judge?btn('reveal','查看答案','reveal'):''}
  <div id="answerArea">${a.checked?feedback(q,a):''}</div>
- <div id="accuracy" hidden></div>
  ${notes.markup()}
  </div><div class="origin">${esc(paperById[q.id].title)} · 第 ${paperById[q.id].ids.indexOf(q.id)+1} 题</div></main>
  <footer><div>${btn('grid',icon('grid',18)+'答题卡','plain')+btn('prev','上一题','soft',s.i?'':'disabled')+btn(primaryAct,action,'primary')}</div></footer></div>`;
@@ -443,8 +479,9 @@ function sheet(id){
  let title='',body='';
  const ok=(a,t)=>`<div class="pair">${btn('dismiss','取消','soft')+btn(a,t,'primary')}</div>`;
  switch(id){
+ case 'goal':title=languages[lang]+' · 每日目标';body=study.settings(lang);break;
  case 'settings':title='显示设置';body=settingBody();break;
- case 'about':title='关于应用';body=`<p>HNUST 刷题 · 安卓个人练习版 1.3.0</p><p>题库来自 HNUST 仿真平台 1.2.5，共 ${papers.length} 份试卷、${questions.length} 条题目，保留各卷重复题。题库版本 ${esc(window.BANK.version)}。</p><p>答案和解析来自原资料，部分解析仅给出复习提示。程序设计题需自行核对。</p><p>刷题和代码试跑可离线使用。更新由 GitHub 提供。「我的 → 笔记互通」默认开启，仅将你主动公开的笔记、点赞和作答的题号与对错发送到社区服务。旧笔记不会自动公开，不上传答案正文。升级请直接覆盖安装，卸载或清除应用数据会丢失本机记录。</p><p>代码运行使用 JSCPP 和 MicroPython，不能保证与课堂编译器完全一致。</p>${btn('licenses','开源许可','link')}`;break;
+ case 'about':title='关于应用';body=`<p>HNUST 刷题 · 安卓个人练习版 1.4.0</p><p>题库来自 HNUST 仿真平台 1.2.5，共 ${papers.length} 份试卷、${questions.length} 条题目，保留各卷重复题。题库版本 ${esc(window.BANK.version)}。</p><p>答案和解析来自原资料，部分解析仅给出复习提示。程序设计题需自行核对。</p><p>本版完全离线，学习记录和笔记保存在本机。可在「我的」导出备份。后续版本请到 GitHub 的 HiltyQAQ/HNUST-Exam 下载。升级请直接覆盖安装，卸载或清除应用数据会丢失本机记录。</p><p>代码运行使用 JSCPP 和 MicroPython，不能保证与课堂编译器完全一致。</p>${btn('licenses','开源许可','link')}`;break;
  case 'licenses':title='开源许可';body='<pre id="licenses">加载中…</pre>';break;
  case 'grid':title='答题卡';body=grid();break;
  case 'exam':title='模拟考试';body=`<p>从 ${languages[lang]} 题库随机抽取单选题和判断题，排除标记为仅供参考的题目。每题等分，满分 100 分。</p><h4>题数</h4>${segments(['10 题','20 题','50 题'],[10,20,50].indexOf(countChoice),'number')}<h4>考试时间</h4>${segments(['15 分钟','30 分钟','60 分钟'],[15,30,60].indexOf(minutes),'minutes')}<p class="note">离开试卷仍会计时，到时自动交卷。交卷后可看解析。</p>${btn('begin','开始考试','primary full')}`;break;
@@ -455,7 +492,7 @@ function sheet(id){
  case 'resetLab':title='恢复示例？';body='<p>将覆盖当前语言的代码和标准输入。</p>'+ok('reset','恢复');break;
  case 'end':{
  const answers=Object.values(session.answers).filter(a=>a.checked),yes=answers.filter(a=>a.ok).length,no=answers.filter(a=>a.ok===false).length;
- title='本轮练习';body=`<div class="stats">${stat(yes,'答对')}${stat(no,'答错')}${stat(answers.length-yes-no,'待自评')}</div><p>本轮已查看答案 ${answers.length} / ${session.ids.length} 题。作答记录会保留在本机。</p>${ok('endNow','结束本轮')}`;break}
+ title='本轮练习';body=`<div class="stats">${stat(yes,'答对')}${stat(no,'答错')}${stat(answers.length-yes-no,'待自评')}</div><p>本轮已查看答案 ${answers.length} / ${session.ids.length} 题。作答记录会保留在本机。</p>${no?btn('retryWrong','仅重做错题 · '+no+' 题','soft full'):''}${ok('endNow','结束本轮')}`;break}
  }
  layer.innerHTML=`<div class="scrim"><section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="sheetTitle"><h2>${title}</h2>${ib('dismiss','close','关闭')}</div>${body}</section></div>`;
  document.body.classList.add('locked');
@@ -470,13 +507,13 @@ function beginExam(){
  start('模拟考试',ids,'',0,{exam:true,lang,start:Date.now(),deadline:Date.now()+minutes*60000});
 }
 function finishExam(s,visible){
- const answers={},updated={...results};let right=0;
+ const answers={},updated={...results},end=Math.min(s.deadline,Date.now());let right=0;
  for(const id of s.ids){
   const ch=(s.answers[id]||{}).ch,ok=ch===byId[id].answer;
   answers[id]={ch,ok,checked:true};if(ok)right++;
-  updated[id]={ok,at:Date.now(),tries:((results[id]||{}).tries||0)+1};
+  if(!results[id]||results[id].at<=end)updated[id]=study.score(results[id],ok,end);
  }
- const record={lang:s.lang,title:'试卷回顾',ids:s.ids,answers,end:Math.min(s.deadline,Date.now()),start:s.start,right,score:Math.round(right*100/s.ids.length),report:true};
+ const record={lang:s.lang,title:'试卷回顾',ids:s.ids,answers,end,start:s.start,right,score:Math.round(right*100/s.ids.length),report:true};
  const next=[record,...history];
  const all=next.filter(x=>x.lang===s.lang);
  if(all.length>20)next.splice(next.indexOf(all[20]),1);
@@ -489,8 +526,7 @@ function finishExam(s,visible){
   return;
  }
  Object.assign(results,updated);
- // 模考只有成功交卷后才计入，空题不作为已答题同步。
- community.record(s.ids.filter(qid=>answers[qid].ch).map(qid=>({qid,ok:answers[qid].ok})));
+ study.mark(s.ids.filter(id=>answers[id].ch),end);
  history.splice(0,history.length,...next);
  delete examRetry[s.lang];
  drop('exam'+s.lang);
@@ -499,6 +535,8 @@ function finishExam(s,visible){
 }
 const examRetry={};
 function tick(){
+ if(backup.active())return;
+ if(!document.hidden&&page==='main'&&(tab===0||tab===3)&&!modal&&study.day()!==shownDay)render(scrollY);
  for(const l of ['c','py']){
   const here=page==='quiz'&&session&&session.exam&&lang===l;
   const s=here?session:read('exam'+l,null);
@@ -520,12 +558,14 @@ function report(){
  <p>${dateOf(s.end)}　用时 ${Math.floor((s.end-s.start)/60000)} 分钟</p>
  <div class="stats">${stat(s.right,'答对')+stat(s.ids.length-s.right-miss,'答错')+stat(miss,'未答')}</div>
  </section>${titleRow('逐题回顾')}<div class="grid">${s.ids.map((id,i)=>btn('review:'+i,i+1,s.answers[id].ok?'right':'miss')).join('')}</div>
+ ${s.right<s.ids.length?btn('retryWrong',(miss?'重做错题和未答题':'重做错题')+' · '+(s.ids.length-s.right)+' 题','soft full'):''}
  ${btn('review:0','查看全部解析','primary full')}${btn('back','返回','soft full')}</main>`;
 }
 
 function render(y=0){
  runToken++;
  notes.clear();
+ if(page==='main')shownDay=study.day();
  if(page==='main')app.innerHTML=[home,library,lab,account][tab]();
  if(page==='search'||page==='list')app.innerHTML=listPage();
  if(page==='quiz')app.innerHTML=quiz();
@@ -533,7 +573,6 @@ function render(y=0){
  if(page==='notebook')app.innerHTML=bookPage();
  if(page==='bookDetail'){app.innerHTML=bookDetail();notes.mount(bookId,true)}
  if(page==='quiz')mountQuizNotes();
- if(page==='main'&&tab===3)learning.load(lang);
  document.querySelectorAll('[data-field]').forEach(fit);
  document.body.classList.toggle('reading',page==='quiz');
  window.scrollTo(0,y);
@@ -551,6 +590,7 @@ window.addEventListener('scroll',()=>{
  }
 },{passive:true});
 window.appBack=()=>{
+ if(backup.back())return true;
  if(notes.back())return true;
  if(modal){close();return true}
  if($('.editor.big')){$('.editor.big').classList.remove('big');$('[data-a="expand"]').textContent='展开';document.body.classList.remove('editing');return true}
@@ -563,6 +603,8 @@ window.appBack=()=>{
  return false;
 };
 function handle(action){
+ if(action.startsWith('backup:')){backup.handle(action);return}
+ if(backup.active())return;
  if(action.startsWith('note:')){notes.handle(action);return}
  if(notes.active())return;
  const [act,value]=action.split(':'),n=Number(value);
@@ -579,20 +621,22 @@ function handle(action){
   if(act==='focusPref')sheet('settings');
   else toast(pref.focus?'已开启专注模式':'已退出专注模式');
   break}
- case 'notebook':lastY=scrollY;queryLimit=40;openNotebook();break;
+ case 'notebook':bookQuery='';lastY=scrollY;queryLimit=40;openNotebook();break;
  case 'noted':bookId=notebook[n];bookOffset=scrollY;page='bookDetail';render();break;
  case 'moreNotes':queryLimit+=40;render(scrollY);break;
  case 'redoNote':start('笔记重练',[bookId],'noteRetry',0,{transient:true});break;
  case 'grid':gridPage=Math.floor(s.i/gridSize);sheet('grid');break;
  case 'range':gridPage+=n;sheet('grid');break;
- case 'toggleCommunity':
-  if(community.toggle()){render(scrollY);toast(community.enabled()?'已开启笔记互通':'本机已关闭，联网后隐藏已公开内容')}
-  else toast('无法保存设置，请检查本机存储空间');
+ case 'backup':backup.open();break;
+ case 'goal':sheet('goal');break;
+ case 'target':
+  if(study.setTarget(lang,n)){close();render(scrollY);toast('每日目标已设为 '+n+' 题')}
   break;
- case 'syncPrivacy':case 'syncStats':community.retry();learning.load(lang);break;
- case 'checkUpdate':
-  if(window.prompt('hnust:check-update','')!=='ok')toast('请在安卓应用中检查更新');
-  break;
+ case 'today':start('今日练习',study.plan(lang),'today',0,{transient:true});break;
+ case 'retryWrong':{
+  const missed=s.ids.filter(id=>s.answers[id]&&s.answers[id].ok===false);
+  start(s.report?'模考错题重练':'本轮错题重练',missed,'review',0,{transient:true,source:s.source});
+  break}
  case 'settings':case 'about':case 'hand':case 'resetLab':case 'licenses':sheet(act);break;
  case 'size':case 'theme':case 'wrap':
   pref[act]=act==='size'?n:act==='theme'?['auto','light','dark'][n]:!n;
@@ -622,7 +666,7 @@ function handle(action){
  case 'paper':{
  const p=(catalog?tagGroups():subjectPapers())[n];start(p.title,p.ids,p.id||'tag'+p.title);break}
  case 'search':case 'list':
-  lastY=scrollY;page=act;group=value||'recent';keyword='';queryLimit=40;filterType='';render();
+   close();if(page==='main')lastY=scrollY;page=act;group=value||'recent';keyword='';queryLimit=40;filterType='';render();
   if(act==='search')$('#query').focus();break;
  case 'filter':filterType=types[n-1]||'';queryLimit=40;render();break;
  case 'more':queryLimit+=40;$('#found').innerHTML=found();break;
@@ -635,7 +679,7 @@ function handle(action){
  break}
  case 'submit':submit();break;
  case 'reveal':submit(true);break;
- case 'grade':grade(!!n);updateAnswer(false);if(!answerFor(q.id).notSaved)toast(n?'已标记答对':'已加入错题本');break;
+ case 'grade':if(grade(!!n))toast(n?'已标记答对':'已加入错题本');updateAnswer(false);break;
  case 'again':s.answers[q.id]={};drop('scratch:'+q.id);storeSession();render();break;
  case 'star':{
   const previous=stars[q.id];
@@ -681,6 +725,7 @@ function handle(action){
 function fit(el){el.style.height='auto';el.style.height=(el.scrollHeight+2)+'px'}
 document.addEventListener('input',e=>{
  const f=e.target;
+ if(f.id==='bookQuery'){searchNotebook(f);return}
  if(f.id==='query'){keyword=f.value;queryLimit=40;$('#found').innerHTML=found();return}
  if(f.dataset.field!==undefined){
   const a=answerFor(cur().id);a.fields=a.fields||[];a.fields[Number(f.dataset.field)]=f.value;

@@ -1,7 +1,7 @@
 package cn.hnust.practice.offline;
 public final class ReadingTimeChecks {
     static int count;
-    static NoticeDialog.ReadingTime timer = new NoticeDialog.ReadingTime();
+    static DailyNotice.ReadingTime timer = new DailyNotice.ReadingTime(0);
     static void expect(long now, long value) {
         long actual = timer.remaining(now);
         if(actual != value) throw new AssertionError(actual+" != "+value+" at "+now);
@@ -23,7 +23,7 @@ public final class ReadingTimeChecks {
         expect(59000,0);
         timer.pause(60000);
         expect(61000,0);
-        timer.reset();
+        timer = new DailyNotice.ReadingTime(0);
         expect(65000,5000);
         timer.start(66000);
         timer.pause(66001);
@@ -31,10 +31,15 @@ public final class ReadingTimeChecks {
         timer.start(88000);
         expect(92998,1);
         expect(92999,0);
-        timer.reset();
+        timer = new DailyNotice.ReadingTime(0);
         timer.start(99999);
         expect(104998,1);
         expect(104999,0);
+        timer = new DailyNotice.ReadingTime(2300);
+        expect(400000,2700);
+        timer.start(400000);
+        expect(402699,1);
+        expect(402700,0);
         System.out.println("PASS: "+count+" countdown checks");
     }
 }
