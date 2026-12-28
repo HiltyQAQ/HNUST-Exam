@@ -2,11 +2,13 @@
 
 # HNUST 刷题
 
-免费的 Android 离线练习工具，提供 C 语言、Python、工程图学三门科目，共 1,868 道题。支持 Android 8.0 及以上版本。项目由个人维护，不代表湖南科技大学或原仿真平台。
+支持离线刷题的免费 Android 应用，提供 C 语言、Python、工程图学三门科目，共 1,868 道题。支持 Android 8.0 及以上版本。项目由个人维护，不代表湖南科技大学或原仿真平台。
 
 **[下载最新版 APK](https://github.com/HiltyQAQ/HNUST-Exam/releases/latest)** · [历史版本](https://github.com/HiltyQAQ/HNUST-Exam/releases) · [反馈问题](https://github.com/HiltyQAQ/HNUST-Exam/issues)
 
-**1.5.0 新增[工程图学](#工程图学)。** 在手机上分步看图、做 35 道随堂单选题，也可以导出讲义、模拟卷与图解答案，在纸上练习作图。更新前可先做一次[本地备份](#备份与恢复)。
+**1.6.0 支持自动检测更新和手动下载。** 每次打开应用时会自动检测，也可在「我的 → 检测更新」查看。当前仍在用 1.4.0 或 1.5.0 的用户，请先手动下载本版覆盖安装。
+
+[工程图学](#工程图学)支持离线学习。在手机上分步看图、做 35 道随堂单选题，也可以导出讲义、模拟卷与图解答案，在纸上练习作图。更新前可先做一次[本地备份](#备份与恢复)。
 
 <p>
   <img src="docs/home.png" width="31%" alt="练习首页和每日目标">
@@ -19,10 +21,21 @@
 | 手机上当前的版本 | 安装方式 |
 | --- | --- |
 | 首次安装、1.1.0 及更早版本 | 从[发布页](https://github.com/HiltyQAQ/HNUST-Exam/releases/latest)的 **Assets** 下载 `HNUST-Exam-版本号.apk`，在手机上打开安装 |
-| 1.2.0 或 1.3.0 | 可以最后一次通过旧版「我的 → 检查更新」升级到离线版。无法连接 GitHub 时也可手动下载安装 |
-| 1.4.0 及以后 | 手动下载新版 APK，打开后选择「更新」或「覆盖安装」 |
+| 1.2.0 或 1.3.0 | 可通过旧版「我的 → 检查更新」升级。无法连接 GitHub 时也可手动下载安装 |
+| 1.4.0、1.5.0 | 从发布页手动下载新版 APK，打开后选择「更新」或「覆盖安装」 |
+| 1.6.0 及以后 | 发现新版本时点「立即下载」，或者从「我的 → 检测更新」手动查询 |
 
 **请勿卸载旧版或清除应用数据。** 在同一手机、同一安卓用户下，用同包名、同签名的 APK 覆盖安装，可沿用错题、收藏、进度、草稿、模考成绩和图文笔记。如果系统要求先卸载，请取消并检查安装包来源与签名。应用分身和不同安卓用户各有独立数据。
+
+### 在应用中检测更新
+
+<img src="docs/update-entry.png" width="320" alt="我的页面中位于备份与恢复下方的检测更新按钮">
+
+- 启动或从后台回到应用时，在进入练习后自动检测，只有发现新版才弹窗。从系统文件选择器返回不重复检测。手动检测还会提示已是最新版本或暂时无法连接 GitHub。
+- 弹窗会列出新旧版本、文件大小和更新说明。点「立即下载」后可以查看进度，下载过程中可取消。应用会检查文件大小、SHA-256、包名、版本和签名，通过后才提供给用户。
+- Android 10 及以上优先保存到系统「下载」文件夹。Android 8、9 或自动保存失败时，请在系统文件选择器中指定位置。打开保存的 APK 完成覆盖安装。应用不请求安装权限，也不会自动安装。
+
+### 使用声明
 
 - 每个手机本地自然日首次进入时，阅读使用声明 5 秒后点「我已了解，进入刷题」。倒计时仅计算前台阅读时间，切到后台会暂停。确认后当天重开应用不会重复展示。跨日从系统选图或文件选择器返回时，可先完成原操作。
 - 应用使用系统 WebView 展示包内页面。建议保持 Android 系统 WebView 为较新版本，尤其是运行 Python 时。声明中的项目与反馈网址可以长按复制。
@@ -46,7 +59,7 @@
 
 ## 离线与隐私
 
-题库、工程图学资料、代码运行环境和练习页面都在安装包内。应用不上传作答、代码、笔记或图片，也不再检查和下载更新。学习记录保存在本机，可通过系统文件选择器添加笔记图片、导入导出备份或保存工程图学 PDF。
+题库、工程图学资料、代码运行环境和练习页面都在安装包内。应用只为版本检测与下载访问本项目的 GitHub Releases 和 GitHub 附件服务。不上传作答、代码、笔记或图片。断网不影响练习、阅读和本地备份。学习记录保存在本机，可通过系统文件选择器添加笔记图片、导入导出备份或保存工程图学 PDF。
 
 旧版的笔记互通、点赞、联网统计和排名已停用。原 Cloudflare Worker 已停用，原 D1 数据库仍保留历史数据。升级不会删除此前上传的数据，也不会从数据库恢复本机记录。涉及历史数据的问题可通过 [GitHub Issues](https://github.com/HiltyQAQ/HNUST-Exam/issues) 联系维护者，请勿在公开反馈中附上个人信息或备份文件。
 
@@ -114,7 +127,7 @@ pwsh -NoProfile -File .\build.ps1
 
 输出文件为 `dist/HNUST-Android.apk`。首次构建会在 `%LOCALAPPDATA%\HNUST-Android\signing` 生成本机签名，口令由当前 Windows 用户保护。请妥善保管签名材料。自行生成的签名无法覆盖本项目发布的 APK，建议用独立测试设备或模拟器。
 
-用 JDK 17 运行纯 Java 测试，核对手机本地日期、声明倒计时、备份编码和容量边界。
+用 JDK 17 和 Android SDK Platform 34 运行本地测试，核对手机本地日期、声明倒计时、备份编码、版本比较、检测时机、下载来源和文件大小限制。
 
 ```powershell
 pwsh -NoProfile -File .\tests\native\check.ps1
@@ -133,6 +146,7 @@ node tests/backup.cjs
 node tests/study.cjs
 node tests/graphics.cjs
 node tests/offline.cjs
+node tests/update.cjs
 node tests/sharedNotes.cjs
 ```
 
@@ -142,9 +156,9 @@ node tests/sharedNotes.cjs
 | --- | --- | --- |
 | 1.0.1 | `.work/upgrade/old/assets/` | `node tests/upgrade.cjs` |
 | 1.1.0、1.2.0 或 1.3.0 | 默认 `.work/v110/assets/`，也可用 `LEGACY_ASSETS` 指定旧版目录 | `node tests/upgradeNotes.cjs` |
-| 1.4.0 | 默认 `.work/v140/assets/`，也可用 `LEGACY_ASSETS` 指定旧版目录 | `node tests/upgradeGraphics.cjs` |
+| 1.4.0、1.5.0 | 默认 `.work/v140/assets/`，也可用 `LEGACY_ASSETS` 指定旧版目录 | `node tests/upgradeGraphics.cjs` |
 
-新版页面默认读取 `web/`，可用 `TEST_ASSETS` 指定新版 APK 解包后的 `assets/` 绝对路径。浏览器测试在隔离环境中模拟同源升级。真机覆盖安装、声明跨日显示、系统选图、PDF 导出和备份文件读写需另行验证。
+新版页面默认读取 `web/`，可用 `TEST_ASSETS` 指定新版 APK 解包后的 `assets/` 绝对路径。浏览器测试在隔离环境中模拟同源升级。真机覆盖安装、前后台切换、下载进度与保存、声明跨日显示、系统选图、PDF 导出和备份文件读写需另行验证。
 
 ## 维护者发布更新
 
@@ -152,11 +166,11 @@ node tests/sharedNotes.cjs
 
 1. 修改代码并将更新说明写入 `RELEASE_NOTES.md`，使用 1 至 4,096 个字符的纯文本。
 2. 已修改版本号或重试时，执行 `pwsh -NoProfile -File .\publish.ps1 -DryRun`。已有对应 APK 时可追加 `-SkipBuild`。如需自动升版，改用 `pwsh -NoProfile -File .\publish.ps1 -Bump patch` 或 `-Bump minor`，脚本会同步更新 `AndroidManifest.xml` 和 `web/app.js`，并将 `versionCode` 加一。
-3. 核对 `dist/HNUST-Exam-版本号.apk` 和 `dist/update.json`。后者用于发布校验与旧客户端升级，1.4.0 及以后版本不会请求该文件。测试通过后，将代码、版本变更和更新说明提交到本地 `main`，保持工作区干净。
+3. 核对 `dist/HNUST-Exam-版本号.apk` 和 `dist/update.json`。后者用于发布校验，也是应用从 GitHub Releases 查询最新正式版的清单。测试通过后，将代码、版本变更和更新说明提交到本地 `main`，保持工作区干净。
 4. 执行 `pwsh -NoProfile -File .\publish.ps1 -Publish`。脚本检查远端标签，重新构建并签名，随后一次性推送源码和版本标签。标签指向单独的发布提交，额外包含签好的 APK 和 `update.json`。
-5. 在 [GitHub Actions](https://github.com/HiltyQAQ/HNUST-Exam/actions/workflows/release.yml) 核对发布结果。工作流会检查离线要求、版本、签名与摘要，上传两份附件至草稿，核对后再发布。完成后确认[最新发布页](https://github.com/HiltyQAQ/HNUST-Exam/releases/latest)的 APK 可下载。
+5. 在 [GitHub Actions](https://github.com/HiltyQAQ/HNUST-Exam/actions/workflows/release.yml) 核对发布结果。工作流会检查联网和安装权限、明文流量限制、版本、签名与摘要，上传两份附件至草稿，核对后再发布。完成后确认[最新发布页](https://github.com/HiltyQAQ/HNUST-Exam/releases/latest)的 APK 可下载。
 
-正式发布会重新构建，请使用同一次发布的 APK 和清单。若中途失败，先检查 GitHub Releases 草稿和标签。标签已推送、仅需重试工作流时，在 `main` 上用 `git commit --allow-empty -m "retry-release v1.5.0"` 指定已有标签，再执行 `git push origin main`。工作流会重新校验标签中的原安装包。若需修改安装包，请提升版本号后重新发布。
+正式发布会重新构建，请使用同一次发布的 APK 和清单。若中途失败，先检查 GitHub Releases 草稿和标签。标签已推送、仅需重试工作流时，在 `main` 上用 `git commit --allow-empty -m "retry-release v1.6.0"` 指定已有标签，再执行 `git push origin main`。工作流会重新校验标签中的原安装包。若需修改安装包，请提升版本号后重新发布。
 
 ## 许可与归属
 

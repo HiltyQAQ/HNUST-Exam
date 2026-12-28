@@ -47,6 +47,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private BackupExport backup;
     private GraphicsExport graphics;
+    private AppUpdates updates;
     private SharedPreferences noticePreferences;
     private NoticeDialog notice;
     private boolean returningFromPicker;
@@ -74,6 +75,7 @@ public final class MainActivity extends Activity {
         noticePreferences = getSharedPreferences("daily_notice", MODE_PRIVATE);
         backup = new BackupExport(this);
         graphics = new GraphicsExport(this);
+        updates = new AppUpdates(this);
         if (savedInstanceState != null) restoredReading = savedInstanceState.getLong(READING_MS, 0);
         updateColors();
         // 仅清理旧版更新模块在应用缓存中写入的两个固定文件，保留网页存储和所有学习记录。
@@ -97,6 +99,7 @@ public final class MainActivity extends Activity {
         // 首次进入才加载网页。切回应用时只恢复原页面，保留输入框和未保存的图文笔记。
         if (page == null) showPage();
         else page.onResume();
+        updates.resume();
     }
 
     private void showPage() {
@@ -126,11 +129,19 @@ public final class MainActivity extends Activity {
         @Override
         public boolean onJsPrompt(WebView view, String url, String message, String command,
                                   JsPromptResult result) {
+            if ("hnust:update".equals(message)) {
+                // 只接受主页面的固定检查指令，下载地址、版本和保存位置均由原生端决定。
+                boolean valid = isCurrentPage(view) && HOME.equals(url) && notice == null
+                        && "check".equals(command) && fileCallback == null;
+                result.confirm(valid ? "ok" : "invalid");
+                if (valid) view.post(updates::check);
+                return true;
+            }
             boolean pdf = "hnust:graphics".equals(message);
             if (!pdf && !"hnust:backup".equals(message)) {
                 return super.onJsPrompt(view, url, message, command, result);
             }
-            boolean valid = isCurrentPage(view) && HOME.equals(url) && fileCallback == null;
+            boolean valid = isCurrentPage(view) && HOME.equals(url) && fileCallback == null && !updates.saving();
             boolean accepted = valid && (pdf
                     ? notice == null && !backup.active() && graphics.accept(view, command)
                     : !graphics.active() && backup.accept(view, command));
@@ -141,7 +152,7 @@ public final class MainActivity extends Activity {
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                          FileChooserParams params) {
-            if (!isCurrentPage(view) || fileCallback != null || backup.active() || graphics.active()
+            if (!isCurrentPage(view) || fileCallback != null || backup.active() || graphics.active() || updates.saving()
                     || params.getMode() != FileChooserParams.MODE_OPEN) return false;
             boolean acceptsImage = false;
             for (String type : params.getAcceptTypes()) {
@@ -194,6 +205,10 @@ public final class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == UpdateSave.CREATE_APK) {
+            updates.selected(resultCode, data);
+            return;
+        }
         if (requestCode == BackupExport.CREATE_BACKUP) {
             backup.selected(resultCode, data);
             return;
@@ -291,10 +306,22 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(state);
     }
 
+    boolean pickerBusy() {
+        return fileCallback != null || backup.active() || graphics.active();
+    }
+
+    // onStart 对应冷启动和从后台再次打开。系统文件选择器回到原页面时跳过这一次。
+    @Override
+    protected void onStart() {
+        super.onStart();
+        updates.open(returningFromPicker);
+    }
+
     @Override
     protected void onPause() {
+        updates.pause();
         if (notice != null) notice.pauseReading();
-        returningFromPicker = fileCallback != null || backup.choosing() || graphics.choosing();
+        returningFromPicker = fileCallback != null || backup.choosing() || graphics.choosing() || updates.choosing();
         if (page != null) page.onPause();
         super.onPause();
     }
@@ -307,6 +334,7 @@ public final class MainActivity extends Activity {
         returningFromPicker = false;
         if (notice == null && DailyNotice.shouldShow(noticePreferences.getString(CONFIRMED_DAY, ""),
                 Clock.systemDefaultZone(), picker)) {
+            updates.hideForNotice();
             notice = new NoticeDialog(this, this::enterPractice, restoredReading);
         }
         restoredReading = 0;
@@ -317,6 +345,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (notice != null) notice.dismiss();
+        updates.destroy();
         backup.destroy();
         graphics.destroy();
         finishPicking(null);

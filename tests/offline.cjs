@@ -6,11 +6,11 @@ require('./common.cjs')(async({p,c,click,back,assert})=>{
  const dir=path.resolve(__dirname,process.env.TEST_ASSETS||'../web');
  const files=fs.readdirSync(dir,{recursive:true}).map(file=>file.replaceAll('\\','/'));
  const obsolete=/(?:^|\/)(?:community(?:-source)?|learning|update(?:-source)?)\.(?:css|js|txt|json)$/i;
- assert.deepEqual(files.filter(file=>obsolete.test(file)),[],'仍有社区或更新资源');
+ assert.deepEqual(files.filter(file=>obsolete.test(file)),[],'仍有旧版社区或网页更新资源');
  for(const file of files.filter(f=>/^(?!bank\.js$)[^/]+\.(?:html|js)$/.test(f))){
   const source=fs.readFileSync(path.join(dir,file),'utf8');
-  assert(!/hnust:(?:community|check-update)|\b(?:toggleCommunity|checkUpdate|syncPrivacy|syncStats)\b|window\.community/.test(source),
-   file+' 仍有社区或在线更新逻辑');
+  assert(!/hnust:(?:community|check-update)|\b(?:toggleCommunity|syncPrivacy|syncStats)\b|window\.community/.test(source),
+   file+' 仍有社区或旧版更新接口');
  }
  const base='https://appassets.androidplatform.net/',loaded=new Set(),external=[],native=[];
  c.on('request',req=>{
@@ -28,16 +28,18 @@ require('./common.cjs')(async({p,c,click,back,assert})=>{
  },await p.evaluate(()=>BANK.questions[0].id));
  const controls=async()=>{
   assert.equal(await p.locator([
-   '[data-a="checkUpdate"]','[data-a="toggleCommunity"]','[data-a="syncStats"]','[data-a="syncPrivacy"]',
+   '[data-a="toggleCommunity"]','[data-a="syncStats"]','[data-a="syncPrivacy"]',
    '[data-a="list:fragile"]','#peerNotes','#noteShare','.shareChoice','.shareState','.rankSummary'
-  ].join(',')).count(),0,'页面有在线功能入口');
-  assert.doesNotMatch(await p.locator('body').innerText(),/检查更新|在线更新|发现新版本|笔记互通|公开给同学|他人的笔记|大家的易错题/);
+  ].join(',')).count(),0,'页面仍有社区入口');
+  assert.doesNotMatch(await p.locator('body').innerText(),/发现新版本|笔记互通|公开给同学|他人的笔记|大家的易错题/);
  };
  await p.reload();
  await p.waitForSelector('[data-a="seq"]');await controls();
  assert.equal(await p.evaluate(()=>navigator.onLine),false);
  assert.equal(await p.evaluate(()=>typeof window.community),'undefined');
  await click('tab:3');await controls();
+ // 入口离线可见。进入「我的」和「关于应用」均不应触发网页联网或原生更新请求。
+ assert.equal(await p.locator('[data-a="checkUpdate"]').count(),1);
  await click('about');await controls();
  assert.match(await p.locator('#layer').innerText(),/离线/);await back();
  await click('tab:0');await click('seq');await controls();

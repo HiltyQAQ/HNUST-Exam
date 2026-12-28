@@ -2,6 +2,7 @@
 (() => {
 const $ = s=>document.querySelector(s);
 const app=$('#app'), layer=$('#layer');
+const APP_VERSION='1.6.0';
 // 原始题库原样保留，图学自编题在应用层并入通用练习与备份。
 const graphicsBank=graphicsQuestions();
 const questions=window.BANK.questions.concat(graphicsBank.questions);
@@ -131,11 +132,11 @@ function stat(n,text){return `<div><strong>${n}</strong><small>${text}</small></
 function account(){
  const ids=listIds('recent'),wrongs=listIds('wrong').length;
  const exams=history.filter(e=>e.lang===lang);
- const links=[['list:recent','clock','练习记录',ids.length],['list:wrong','wrong','错题本',wrongs],['list:stars','star','收藏夹',listIds('stars').length],['notebook','notebook','我的笔记',''],['settings','sliders','显示设置',''],['backup','update','备份与恢复','本地文件'],['about','info','关于应用','']];
+ const links=[['list:recent','clock','练习记录',ids.length],['list:wrong','wrong','错题本',wrongs],['list:stars','star','收藏夹',listIds('stars').length],['notebook','notebook','我的笔记',''],['settings','sliders','显示设置',''],['backup','update','备份与恢复','本地文件'],['checkUpdate','refresh','检测更新','当前版本 '+APP_VERSION],['about','info','关于应用','']];
  return header('我的')+`<main>${switcher()}
  <div class="card stats">${stat(ids.length,'已练题数')}${stat(ids.length?Math.round(100*(ids.length-wrongs)/ids.length)+'%':'—','最近作答正确率')}${stat(exams.length,'模考次数')}</div>
  ${study.panel(lang)}
- <div class="card rows">${links.map(([a,i,t,n],k)=>btn(a,`${badge(i,[0,2,3,1,4,0,5][k])}<b>${t}</b><small>${n}</small>${icon('next',16)}`,'row')).join('')}</div>
+ <div class="card rows">${links.map(([a,i,t,n],k)=>btn(a,`${badge(i,[0,2,3,1,4,0,1,5][k])}<b>${t}</b><small>${n}</small>${icon('next',16)}`,'row')).join('')}</div>
  ${titleRow('模考记录','<small>最近 20 次</small>')}
  <div class="card rows">${exams.length?exams.map(e=>btn('report:'+history.indexOf(e),`${badge('chart',1)}<b>${dateOf(e.end)} · ${e.ids.length} 题</b><em>${e.score} 分</em>${icon('next',16)}`,'row')).join(''):'<p class="hint">交卷后可以在这里查看成绩和逐题解析。</p>'}</div>
  </main>`+nav();
@@ -490,7 +491,7 @@ function sheet(id){
  switch(id){
  case 'goal':title=languages[lang]+' · 每日目标';body=study.settings(lang);break;
  case 'settings':title='显示设置';body=settingBody();break;
- case 'about':title='关于应用';body=`<p>HNUST 刷题 · 安卓个人练习版 1.5.0</p><p>C 语言和 Python 来自 HNUST 仿真平台 1.2.5，共 ${window.BANK.papers.length} 份试卷、${window.BANK.questions.length} 条题目，保留各卷重复题。题库版本 ${esc(window.BANK.version)}。</p><p>答案和解析来自原资料，部分解析仅给出复习提示。程序设计题需自行核对。</p><p>工程图学另含 ${graphicsBank.questions.length} 道原创练习、图解讲义、模拟卷与答案。仅供自测，分值与范围以课堂要求为准。</p><p>本版完全离线，学习记录和笔记保存在本机。可在「我的」导出备份。后续版本请到 GitHub 的 HiltyQAQ/HNUST-Exam 下载。升级请直接覆盖安装，卸载或清除应用数据会丢失本机记录。</p><p>代码运行使用 JSCPP 和 MicroPython，不能保证与课堂编译器完全一致。</p>${btn('licenses','开源许可','link')}`;break;
+ case 'about':title='关于应用';body=`<p>HNUST 刷题 · 安卓个人练习版 ${APP_VERSION}</p><p>C 语言和 Python 来自 HNUST 仿真平台 1.2.5，共 ${window.BANK.papers.length} 份试卷、${window.BANK.questions.length} 条题目，保留各卷重复题。题库版本 ${esc(window.BANK.version)}。</p><p>答案和解析来自原资料，部分解析仅给出复习提示。程序设计题需自行核对。</p><p>工程图学另含 ${graphicsBank.questions.length} 道原创练习、图解讲义、模拟卷与答案。仅供自测，分值与范围以课堂要求为准。</p><p>练习、讲义和代码运行可离线使用。学习记录和笔记保存在本机，可在「我的」导出备份。</p><p>启动时会自动向 GitHub 检测更新，也可点「我的 → 检测更新」。只有你选择下载后，应用才会下载安装包并校验，保存到下载文件夹。旧版安卓会让你选择保存位置。应用不会自动安装。升级请直接覆盖安装，卸载或清除应用数据会丢失本机记录。</p><p>代码运行使用 JSCPP 和 MicroPython，不能保证与课堂编译器完全一致。</p>${btn('licenses','开源许可','link')}`;break;
  case 'licenses':title='开源许可';body='<pre id="licenses">加载中…</pre>';break;
  case 'grid':title='答题卡';body=grid();break;
  case 'exam':title='模拟考试';body=`<p>${lang==='eg'?'从七个专题随机抽取单选题。纸笔作图卷请在「图学资料」中打开。':`从 ${languages[lang]} 题库随机抽取单选题和判断题，排除标记为仅供参考的题目。`}每题等分，满分 100 分。</p><h4>题数</h4>${segments(examSizes().map(n=>n+' 题'),examSizes().indexOf(countChoice),'number')}<h4>考试时间</h4>${segments(['15 分钟','30 分钟','60 分钟'],[15,30,60].indexOf(minutes),'minutes')}<p class="note">离开试卷仍会计时，到时自动交卷。交卷后可看解析。</p>${btn('begin','开始考试','primary full')}`;break;
@@ -642,6 +643,8 @@ function handle(action){
  case 'grid':gridPage=Math.floor(s.i/gridSize);sheet('grid');break;
  case 'range':gridPage+=n;sheet('grid');break;
  case 'backup':backup.open();break;
+ // 启动检查、提示和下载均由安卓端处理。网页只传递用户的手动检查请求。
+ case 'checkUpdate':window.prompt('hnust:update','check');break;
  case 'goal':sheet('goal');break;
  case 'target':
   if(study.setTarget(lang,n)){close();render(scrollY);toast('每日目标已设为 '+n+' 题')}

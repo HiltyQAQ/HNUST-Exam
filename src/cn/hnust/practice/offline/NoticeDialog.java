@@ -150,8 +150,8 @@ final class NoticeDialog extends Dialog {
         LinearLayout.LayoutParams inset = new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT);
         inset.topMargin = dp(18);
         text.addView(privacy, inset);
-        privacy.addView(label("离线使用与数据保存", 17, blue, true));
-        paragraph(privacy, "本版本不申请联网权限，不上传答题记录、笔记或图片。进度、错题、收藏和图文笔记保存在本机。");
+        privacy.addView(label("版本更新与数据保存", 17, blue, true));
+        paragraph(privacy, "每次打开应用时会向 GitHub 检测更新。仅在你点击下载后获取安装包，不会自动安装。离线时也能正常练习。答题记录、笔记和图片保存在本机，不会上传。");
         paragraph(privacy, "卸载应用或清除应用数据会删除本机记录。更新时请保留原应用，直接覆盖安装。");
 
         section(text, "题库与许可");

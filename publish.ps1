@@ -13,7 +13,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# 仓库仅用于发布 APK 及兼容旧客户端的更新清单，离线版不再内置更新源。
+# 安装包和更新清单发布到同一个仓库。客户端在原生代码中固定更新源。
 $repo = 'HiltyQAQ/HNUST-Exam'
 $packageId = 'cn.hnust.practice.offline'
 $certificate = '17cb9d0ade2434524cb4125e3e490ee60d14676b9796dd995055fd660ab7e1ae'
@@ -91,23 +91,30 @@ function New-ReleaseCommit {
     }
 }
 
-function Assert-OfflineApk([string] $Apk) {
+function Assert-UpdateApk([string] $Apk) {
     # 直接检查已签名 APK 的二进制清单和实际打入包中的资源、原生类。
     $tree = @(Invoke-ReleaseTool "$tools\aapt2.exe" dump xmltree $Apk --file AndroidManifest.xml)
-    if ($tree -match 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE|REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES)\b|\.UpdateProvider\b') {
-        throw '离线版 APK 含联网、安装权限或旧更新组件，已停止发布。'
+    $permissions = @(Invoke-ReleaseTool "$tools\aapt2.exe" dump permissions $Apk)
+    if ($permissions -cnotcontains "uses-permission: name='android.permission.INTERNET'") {
+        throw 'APK 缺少检查和下载更新所需的 INTERNET 权限。'
+    }
+    if (-not ($tree -cmatch ':usesCleartextTraffic\(0x[0-9a-fA-F]+\)=false\s*$') -or $tree -match ':networkSecurityConfig\(') {
+        throw 'APK 必须显式禁用明文流量，且不得覆盖此网络策略。'
+    }
+    if ($tree -match 'android\.permission\.(ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE|REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES)\b|\.UpdateProvider\b') {
+        throw 'APK 含网络状态、安装权限或旧安装组件，已停止发布。'
     }
     $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Apk).Path)
     try {
         foreach ($entry in $archive.Entries) {
             if ($entry.FullName -match '^assets/(.*/)?((update|community)-source\.txt|community\.(js|css)|learning\.js)$') {
-                throw "离线版 APK 残留旧更新或社区文件 $($entry.FullName)。"
+                throw "APK 残留旧更新源或社区文件 $($entry.FullName)。"
             }
             if ($entry.FullName -match '^classes[0-9]*\.dex$') {
                 $reader = [IO.StreamReader]::new($entry.Open(), [Text.Encoding]::ASCII)
                 try {
-                    if ($reader.ReadToEnd() -cmatch 'Lcn/hnust/practice/offline/(AppUpdates|CommunityBridge|UpdateProvider|UpdateRequest|Release)[;$]') {
-                        throw "离线版 APK 的 $($entry.FullName) 残留旧更新或社区组件。"
+                    if ($reader.ReadToEnd() -cmatch 'Lcn/hnust/practice/offline/(CommunityBridge|UpdateProvider)[;$]') {
+                        throw "APK 的 $($entry.FullName) 残留旧安装或社区组件。"
                     }
                 } finally { $reader.Dispose() }
             }
@@ -126,7 +133,7 @@ function Assert-ReleaseApk([string] $Apk) {
     if ($signers.Count -ne 1 -or $signers[0] -ne "Signer #1 certificate SHA-256 digest: $certificate") {
         throw 'APK 与已安装版本签名不一致，请恢复原始签名文件后重新构建。'
     }
-    Assert-OfflineApk $Apk
+    Assert-UpdateApk $Apk
 }
 
 $oldJava = $env:JAVA_HOME
@@ -171,8 +178,8 @@ try {
         $versionCode = $nextCode
         Write-Host "已修改本地版本号为 $versionName ($versionCode)。重试构建时请省略 -Bump。"
     }
-    if ($versionCode -lt 6 -or [version]$versionName -lt [version]'1.4.0') {
-        throw '离线版发布工具仅支持 1.4.0 (6) 及之后的版本。'
+    if ($versionCode -lt 8 -or [version]$versionName -lt [version]'1.6.0') {
+        throw '此发布工具仅支持 1.6.0 (8) 及之后的版本。'
     }
     $tag = "v$versionName"
     if ($Publish) {

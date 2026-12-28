@@ -37,7 +37,7 @@ async function test(){
   const source=dir=>fs.readFileSync(path.join(dir,'app.js'),'utf8');
   const legacyVersion=source(oldDir).match(/安卓个人练习版 (1\.[123]\.0)/)?.[1];
   assert.ok(legacyVersion,'需要旧版 1.1.0、1.2.0 或 1.3.0 的 assets');
-  const version=source(newDir).match(/安卓个人练习版 (\d+\.\d+\.\d+)/)?.[1];
+  const version=source(newDir).match(/const APP_VERSION='(\d+\.\d+\.\d+)'/)?.[1];
   assert.ok(version&&version!==legacyVersion,'请提供新版 assets');
   const browser=await chromium.launch({channel:'chrome'});
   try{

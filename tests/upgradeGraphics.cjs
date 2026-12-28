@@ -1,6 +1,6 @@
 'use strict';
-// 用同一个隔离上下文模拟覆盖升级。LEGACY_ASSETS 指向 1.4.0 APK 的 assets，
-// TEST_ASSETS 可指向解包后的 1.5.0 assets，默认用当前 web 目录。
+// 用同一个隔离上下文模拟覆盖升级。LEGACY_ASSETS 可指向 1.4.0 或 1.5.0 的 assets。
+// TEST_ASSETS 可指向解包后的新版 assets，默认用当前 web 目录。
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright-core');
 const fs=require('node:fs'),path=require('node:path');
@@ -11,8 +11,13 @@ const newDir=path.resolve(process.env.TEST_ASSETS||path.join(__dirname,'../web')
 
 async function test(){
   const source=dir=>fs.readFileSync(path.join(dir,'app.js'),'utf8');
-  assert.match(source(oldDir),/安卓个人练习版 1\.4\.0\b/,'需要 1.4.0 旧版资源');
-  assert.match(source(newDir),/安卓个人练习版 1\.5\.0\b/,'需要 1.5.0 新版资源');
+  const legacyVersion=source(oldDir).match(/安卓个人练习版 (1\.[45]\.0)\b/)?.[1];
+  assert.ok(legacyVersion,'需要 1.4.0 或 1.5.0 的旧版资源');
+  const hasGraphics=legacyVersion==='1.5.0';
+  const version=source(newDir).match(/const APP_VERSION='(\d+\.\d+\.\d+)'/)?.[1];
+  assert.ok(version,'新版资源缺少 APP_VERSION');
+  const manifest=fs.readFileSync(path.join(__dirname,'../AndroidManifest.xml'),'utf8');
+  assert.equal(version,manifest.match(/android:versionName="(\d+\.\d+\.\d+)"/)?.[1],'新版版本号与清单不一致');
   const browser=await chromium.launch({channel:'chrome'});
   try{
     let dir=oldDir;
@@ -62,25 +67,36 @@ async function test(){
       };
     }));
 
-    // 所有记录都由 1.4.0 真实界面生成，不预置、新建或恢复任何存储键。
+    // 所有旧记录都通过界面生成，不在测试中预置或写回存储键。
     await p.goto(home);
     const oldIds=await ids(),cases=[];
     assert.equal(oldIds.length,1833);
-    assert.equal(await p.locator('[data-a="lang:eg"]').count(),0);
-    for(const lang of ['c','py']){
+    assert.equal(await p.locator('[data-a="lang:eg"]').count(),hasGraphics?1:0);
+    const oldGraphicsIds=hasGraphics?await p.evaluate(()=>graphicsQuestions().questions.map(q=>q.id)):[];
+    if(hasGraphics)assert.equal(new Set(oldGraphicsIds).size,35);
+    for(const lang of hasGraphics?['c','py','eg']:['c','py']){
       await click('lang:'+lang);await click('seq');
       const id=(await records())['pos'+lang].id,first=await stem();
-      const answer=await p.evaluate(id=>BANK.questions.find(q=>q.id===id).answer,id);
+      const answer=await p.evaluate(({id,lang})=>{
+        const bank=lang==='eg'?graphicsQuestions():BANK;
+        return bank.questions.find(q=>q.id===id).answer;
+      },{id,lang});
       const wrong=answer==='A'?'B':'A';
-      const note=lang==='c'?'C 语言复习：先看指针类型':'Python 复习：区分列表和元组';
+      const note={c:'C 语言复习：先看指针类型',py:'Python 复习：区分列表和元组',eg:'工程图学复习：孔心要定位两个方向'}[lang];
       await click('choose:'+wrong);await click('star');await click('note:new');
       await p.fill('#noteText',note);await click('note:save');await p.waitForSelector('.noteCopy');
       await click('next');cases.push({lang,id,first,second:await stem(),note});
       await back();
     }
+    if(hasGraphics){
+      await click('eg:guide:4');
+      await p.selectOption('#graphicsReader select','37');
+      await back();
+    }
     const before=await records(),oldNotes=await notes();
-    assert.equal(before.pref.lang,'py');
-    assert.equal(oldNotes.length,2);
+    assert.equal(before.pref.lang,hasGraphics?'eg':'py');
+    assert.equal(oldNotes.length,cases.length);
+    if(hasGraphics)assert.equal(before.egGuide,37);
     for(const {lang,id,note} of cases){
       assert.equal(before.results[id].ok,false);
       assert.ok(before.stars[id]);
@@ -101,13 +117,41 @@ async function test(){
     }
     assert.deepEqual(await notes(),oldNotes,'升级改变了笔记');
     for(const lang of ['c','py','eg'])await p.waitForSelector('[data-a="lang:'+lang+'"]');
-    await click('lang:eg');await click('seq');
+    await click('lang:eg');
+    if(hasGraphics){
+      assert.deepEqual(await p.evaluate(()=>graphicsQuestions().questions.map(q=>q.id)),oldGraphicsIds,'工程图学题号或顺序变化');
+      await click('eg:guide:37');
+      assert.equal(await p.inputValue('#graphicsReader select'),'37','升级后未打开原讲义页');
+      await back();
+    }
+    // 升级到新版后，原有学科的「我的」应可使用原生更新入口。
+    await click('tab:3');
+    assert.equal(await p.locator('[data-a="checkUpdate"] small').innerText(),'当前版本 '+version);
+    const prompts=[];
+    p.on('dialog',async d=>{
+      prompts.push([d.type(),d.message(),d.defaultValue()]);
+      await d.accept('ok');
+    });
+    await click('checkUpdate');
+    assert.deepEqual(prompts,[['prompt','hnust:update','check']]);
+    await click('tab:0');
+    await click('seq');
     const eg=(await records()).poseg;
     assert.ok(eg&&eg.id&&!oldIds.includes(eg.id),'工程图学应使用独立进度和题号');
-    await click('choose:A');await p.waitForSelector('#feedback');await back();
+    // 1.5.0 已经产生图学记录，避免在核对老题之前改写其进度和成绩。
+    if(hasGraphics){
+      assert.deepEqual(eg,before.poseg);
+      assert.equal(await stem(),cases.find(c=>c.lang==='eg').second);
+    }else{
+      await click('choose:A');await p.waitForSelector('#feedback');
+    }
+    await back();
     const graphics=await records();
     assert.equal(graphics.pref.lang,'eg');
-    assert.ok(graphics.results[eg.id],'工程图学答题记录没有保存');
+    if(hasGraphics){
+      assert.equal(graphics.egGuide,before.egGuide);
+      assert.deepEqual(graphics.results,before.results,'查看讲义或检测更新改变了原成绩');
+    }else assert.ok(graphics.results[eg.id],'工程图学答题记录没有保存');
     assert.deepEqual(graphics.stars,before.stars);
     assert.deepEqual(await notes(),oldNotes,'切换学科改变了原笔记');
 
@@ -125,12 +169,14 @@ async function test(){
       assert.deepEqual(now['pos'+lang],before['pos'+lang],'原进度变化 '+lang);
       assert.deepEqual(now.stars,before.stars,'原收藏变化 '+lang);
       assert.deepEqual(now.poseg,graphics.poseg,'切回原学科改写了工程图学进度');
-      assert.deepEqual(now.results[eg.id],graphics.results[eg.id],'切回原学科改写了工程图学成绩');
+      if(hasGraphics)assert.equal(now.egGuide,before.egGuide,'切换学科改写了讲义页码');
+      assert.deepEqual(now.results,graphics.results,'切换学科改写了答题成绩');
     }
     assert.deepEqual(await notes(),oldNotes);
     assert.equal(p.url(),home);
     assert.deepEqual(errors,[]);
-    console.log('PASS 1.4.0 -> 1.5.0 | 1833 original IDs, offline same origin, C/Python notes, stars, mistakes, progress, independent engineering graphics answers');
+    console.log('PASS '+legacyVersion+' -> '+version+' | 1833 original IDs, update bridge, notes, stars, mistakes, progress, '+
+      (hasGraphics?'35 engineering graphics IDs and saved guide page':'independent engineering graphics answers'));
   }finally{await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1});

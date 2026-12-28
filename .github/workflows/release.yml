@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
 
-      - name: 核对标签、旧版兼容清单、离线要求和签名
+      - name: 核对标签、更新清单、联网与安装权限和签名
         shell: bash
         run: |
           set -euo pipefail
@@ -52,7 +52,7 @@ jobs:
           apk="dist/$file"
           json=dist/update.json
           test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n%s' "$apk" "$json")"
-          # 保留旧版读取的 update.json，仓库地址只用于发布，不再从 APK 中读取。
+          # 由正式仓库和版本标签构造下载地址，核对客户端读取的 update.json。
           test "$(jq -r .notes "$json")" = "$(cat RELEASE_NOTES.md)"
           jq -e --arg name "$version" \
             --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$file" \
@@ -79,16 +79,35 @@ jobs:
           "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > "$RUNNER_TEMP/release-manifest.txt"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/release-files.txt"
           unzip -p "$apk" 'classes*.dex' > "$RUNNER_TEMP/release-code.dex"
-          if grep -Eq 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE|REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES)\b|\.UpdateProvider\b' "$RUNNER_TEMP/release-manifest.txt"; then
-            echo '离线版 APK 含联网、安装权限或旧更新组件'
+          manifest="$RUNNER_TEMP/release-manifest.txt"
+          if grep -Eq 'android\.permission\.(ACCESS_NETWORK_STATE|ACCESS_WIFI_STATE|REQUEST_INSTALL_PACKAGES|INSTALL_PACKAGES)\b|\.UpdateProvider\b' "$manifest"; then
+            echo 'APK 含网络状态、安装权限或旧安装组件'
             exit 1
+          fi
+          if [[ "$(printf '%s\n%s\n' 1.6.0 "$version" | sort -V | head -1)" == 1.6.0 ]]; then
+            test "$code" -ge 8
+            "$tools/aapt2" dump permissions "$apk" > "$RUNNER_TEMP/release-permissions.txt"
+            grep -Fx "uses-permission: name='android.permission.INTERNET'" "$RUNNER_TEMP/release-permissions.txt"
+            grep -E ':usesCleartextTraffic\(0x[[:xdigit:]]+\)=false[[:space:]]*$' "$manifest"
+            if grep -Fq ':networkSecurityConfig(' "$manifest"; then
+              echo 'APK 不得覆盖禁止明文流量的网络策略'
+              exit 1
+            fi
+          else
+            # 1.4 / 1.5 旧标签重试时，仍执行原有的离线检查。
+            test "$code" -lt 8
+            if grep -Fq 'android.permission.INTERNET' "$manifest" ||
+               LC_ALL=C grep -aEq 'Lcn/hnust/practice/offline/(AppUpdates|UpdateRequest|Release)[;$]' "$RUNNER_TEMP/release-code.dex"; then
+              echo '离线版 APK 含联网权限或更新组件'
+              exit 1
+            fi
           fi
           if grep -Eiq '^assets/(.*/)?((update|community)-source\.txt|community\.(js|css)|learning\.js)$' "$RUNNER_TEMP/release-files.txt"; then
-            echo '离线版 APK 残留旧更新或社区文件'
+            echo 'APK 残留旧更新源或社区文件'
             exit 1
           fi
-          if LC_ALL=C grep -aEq 'Lcn/hnust/practice/offline/(AppUpdates|CommunityBridge|UpdateProvider|UpdateRequest|Release)[;$]' "$RUNNER_TEMP/release-code.dex"; then
-            echo '离线版 APK 残留旧更新或社区原生组件'
+          if LC_ALL=C grep -aEq 'Lcn/hnust/practice/offline/(CommunityBridge|UpdateProvider)[;$]' "$RUNNER_TEMP/release-code.dex"; then
+            echo 'APK 残留旧安装或社区原生组件'
             exit 1
           fi
 
