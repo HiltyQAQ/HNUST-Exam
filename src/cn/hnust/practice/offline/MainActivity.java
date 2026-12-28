@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
     private WebView page;
     private ValueCallback<Uri[]> fileCallback;
     private BackupExport backup;
+    private GraphicsExport graphics;
     private SharedPreferences noticePreferences;
     private NoticeDialog notice;
     private boolean returningFromPicker;
@@ -72,6 +73,7 @@ public final class MainActivity extends Activity {
         }
         noticePreferences = getSharedPreferences("daily_notice", MODE_PRIVATE);
         backup = new BackupExport(this);
+        graphics = new GraphicsExport(this);
         if (savedInstanceState != null) restoredReading = savedInstanceState.getLong(READING_MS, 0);
         updateColors();
         // 仅清理旧版更新模块在应用缓存中写入的两个固定文件，保留网页存储和所有学习记录。
@@ -124,16 +126,22 @@ public final class MainActivity extends Activity {
         @Override
         public boolean onJsPrompt(WebView view, String url, String message, String command,
                                   JsPromptResult result) {
-            if (!"hnust:backup".equals(message)) return super.onJsPrompt(view, url, message, command, result);
+            boolean pdf = "hnust:graphics".equals(message);
+            if (!pdf && !"hnust:backup".equals(message)) {
+                return super.onJsPrompt(view, url, message, command, result);
+            }
             boolean valid = isCurrentPage(view) && HOME.equals(url) && fileCallback == null;
-            result.confirm(valid && backup.accept(view, command) ? "ok" : "invalid");
+            boolean accepted = valid && (pdf
+                    ? notice == null && !backup.active() && graphics.accept(view, command)
+                    : !graphics.active() && backup.accept(view, command));
+            result.confirm(accepted ? "ok" : "invalid");
             return true;
         }
 
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                          FileChooserParams params) {
-            if (!isCurrentPage(view) || fileCallback != null || backup.active()
+            if (!isCurrentPage(view) || fileCallback != null || backup.active() || graphics.active()
                     || params.getMode() != FileChooserParams.MODE_OPEN) return false;
             boolean acceptsImage = false;
             for (String type : params.getAcceptTypes()) {
@@ -188,6 +196,10 @@ public final class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == BackupExport.CREATE_BACKUP) {
             backup.selected(resultCode, data);
+            return;
+        }
+        if (requestCode == GraphicsExport.CREATE_PDF) {
+            graphics.selected(resultCode, data);
             return;
         }
         if ((requestCode != PICK_NOTE_IMAGE && requestCode != OPEN_BACKUP) || fileCallback == null) return;
@@ -282,7 +294,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (notice != null) notice.pauseReading();
-        returningFromPicker = fileCallback != null || backup.choosing();
+        returningFromPicker = fileCallback != null || backup.choosing() || graphics.choosing();
         if (page != null) page.onPause();
         super.onPause();
     }
@@ -306,6 +318,7 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         if (notice != null) notice.dismiss();
         backup.destroy();
+        graphics.destroy();
         finishPicking(null);
         if (page != null) {
             root.removeView(page);
@@ -354,6 +367,7 @@ public final class MainActivity extends Activity {
             if (page == view) {
                 backup.destroy();
                 backup = new BackupExport(MainActivity.this);
+                graphics.detach(view);
                 finishPicking(null);
             }
             root.removeView(view);

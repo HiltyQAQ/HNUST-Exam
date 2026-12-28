@@ -1,7 +1,8 @@
 'use strict';
 // 以手机日历日为界，跨越夏令时也不按固定 24 小时换算。
 function createStudy({read,save,results,byId,subject,btn,shuffle}){
- const goals=[5,10,20,30,50], levels={high:'较难',medium:'中等',low:'简单'};
+ const goals=lang=>lang==='eg'?[5,10,20,30,35]:[5,10,20,30,50];
+ const levels={high:'较难',medium:'中等',low:'简单'};
  const daily=read('daily',{});
  const fmt=n=>String(n).padStart(2,'0');
  function day(offset=0,at=Date.now()){
@@ -43,7 +44,11 @@ function createStudy({read,save,results,byId,subject,btn,shuffle}){
  }
  function tier(q){return q.difficulty===levels.high?'high':q.difficulty===levels.medium?'medium':'low'}
  function count(lang,date){return Object.keys(daily[date]||{}).filter(id=>byId[id]&&byId[id].lang===lang).length}
- function target(lang){return read('target'+lang,20)}
+ function target(lang){
+  // 工程图学共 35 题，每天 5 题起步，为配套的纸笔作图留时间。
+  const fallback=lang==='eg'?5:20,n=read('target'+lang,fallback);
+  return goals(lang).includes(n)?n:fallback;
+ }
  function plan(lang){
   const date=day(),today=daily[date]||{},goal=target(lang),remaining=goal-count(lang,date);
   const missed=ids('due'),fresh=[],past=[];
@@ -82,11 +87,13 @@ function createStudy({read,save,results,byId,subject,btn,shuffle}){
   </section>`;
  }
  function settings(lang){
-  return chart(lang)+`<h4>每天练几题</h4><div class="segments">${goals.map(n=>btn('target:'+n,n,n===target(lang)?'active':'','aria-pressed="'+(n===target(lang))+'"')).join('')}</div>
-   <p>两门课分别计数，同一道题每天只计一次。今日练习先复习到期错题，再补新题，每组最多 20 题。</p>
+  const current=target(lang);
+  return chart(lang)+`<h4>每天练几题</h4><div class="segments">${goals(lang).map(n=>btn('target:'+n,n,n===current?'active':'','aria-pressed="'+(n===current)+'"')).join('')}</div>
+   <p>三门课分别计数，同一道题每天只计一次。今日练习先复习到期错题，再补新题，每组最多 20 题。</p>
+   ${lang==='eg'?'<p>工程图学共 35 题。建议每天先做 5 题，再用纸笔独立画一张图。阅读教程不计入答题数。</p>':''}
    <p>错题第二天复习。答对后，分别在 1、3、7 天后再练，全部通过后结束提醒。答错会重新安排。</p>
    ${btn('list:due','查看到期题目 · '+ids('due').length+' 题','soft full')}`;
  }
- function setTarget(lang,n){return goals.includes(n)&&save('target'+lang,n)}
+ function setTarget(lang,n){return goals(lang).includes(n)&&save('target'+lang,n)}
  return {day,score,mark,ids,plan,home,panel,settings,setTarget,mistakes};
 }

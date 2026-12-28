@@ -2,13 +2,16 @@
 (() => {
 const $ = s=>document.querySelector(s);
 const app=$('#app'), layer=$('#layer');
-const {questions,papers}=window.BANK;
+// 原始题库原样保留，图学自编题在应用层并入通用练习与备份。
+const graphicsBank=graphicsQuestions();
+const questions=window.BANK.questions.concat(graphicsBank.questions);
+const papers=window.BANK.papers.concat(graphicsBank.papers);
 const byId={},paperById={};
 for(const q of questions)byId[q.id]=q;
 for(const p of papers)for(const id of p.ids)paperById[id]=p;
 const types=['单选','判断','填空','程序填空','程序改错','程序设计'];
 const typeIcons=['radio','judge','edit','terminal','bug','code'];
-const languages={c:'C 语言',py:'Python'};
+const languages={c:'C 语言',py:'Python',eg:'工程图学'};
 const names={due:'到期复习',repeat:'反复做错',low:'低难度',medium:'中难度',high:'高难度',wrong:'错题本',stars:'收藏夹',recent:'练习记录'};
 const letters='ABCD';
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -34,7 +37,7 @@ function drop(k){try{localStorage.removeItem(key+k)}catch{}}
 const pref=read('pref',{lang:'c',size:1,theme:'auto',wrap:true});
 const results=read('results',{}),stars=read('stars',{}),history=read('exams',[]);
 const notes=createNotes({esc,btn,toast});
-const backup=createBackup({btn,esc,byId,icon});
+const backup=createBackup({btn,esc,byId,icon,papers});
 // 只有本轮实际提交的答案才解锁笔记。内存标记不会写入旧进度，也不会由上次答题记录恢复。
 const submitted=new WeakSet();
 const reduceMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -43,12 +46,16 @@ let bookQuery='',bookIds=[],searchTimer,searchVersion=0;
 let notebook=[],bookId='',bookOffset=0,notebookPending=false;
 let lang=pref.lang,tab=0,page='main',catalog=0,group='wrong',keyword='',session=null,modal='',viewOffset=0,filterType='',lastY=0;
 let countChoice=20,minutes=30,queryLimit=40,labResult=null,runToken=0;
-const courses={c:questions.filter(q=>q.lang==='c'),py:questions.filter(q=>q.lang==='py')};
+const courses={c:questions.filter(q=>q.lang==='c'),py:questions.filter(q=>q.lang==='py'),eg:graphicsBank.questions};
 const subject=()=>courses[lang];
 const subjectPapers=()=>papers.filter(p=>p.lang===lang);
 const asIds=qs=>qs.map(q=>q.id);
 const done=ids=>ids.reduce((n,id)=>n+Number(!!results[id]),0);
 const study=createStudy({read,save,results,byId,subject,btn,shuffle});
+const graphics=createGraphics({btn,ib,badge,esc,toast,read,save,done,study,header,switcher,titleRow,nav,progress,bank:graphicsBank,
+ refresh:()=>{if(page==='main')render(scrollY)},
+ canPractice:()=>page==='main',practice:i=>handle('paper:'+i)});
+const examSizes=()=>lang==='eg'?[10,20,35]:[10,20,50];
 let shownDay=study.day();
 const listIds=mode=>study.ids(mode)||Object.keys(mode==='stars'?stars:results)
  .filter(id=>byId[id]&&byId[id].lang===lang&&(mode!=='wrong'||!results[id].ok))
@@ -73,7 +80,7 @@ function header(title,extra='',back=false){
  return `<header>${back?ib('back','back','返回'):''}${title?`<h1>${esc(title)}</h1>`:'<h1 class="logo"><img src="brand.svg" alt=""><img src="wordmark.svg" class="wordmark" alt="HNUST"><span>刷题</span></h1>'}<div class="tools">${extra}</div></header>`;
 }
 function nav(){
- return `<nav><div>${navLabels.map((l,i)=>btn('tab:'+i,icon(navIcons[i],23)+l,tab===i?'active':'')).join('')}</div></nav>`;
+ return `<nav><div>${navLabels.map((l,i)=>btn('tab:'+i,(lang==='eg'&&i===2?icon('review',23)+'图学资料':icon(navIcons[i],23)+l),tab===i?'active':'')).join('')}</div></nav>`;
 }
 function home(){
  const qs=subject(),ids=asIds(qs),n=done(ids),len=qs.length;
@@ -137,8 +144,8 @@ function dateOf(at){const d=new Date(at);return `${d.getMonth()+1} 月 ${d.getDa
 function listPage(){
  const search=page==='search';
  return header(search?'搜索题目':names[group],`<small>${languages[lang]}</small>`,true)+
- `<main>${search?`<label class="searchbox">${icon('search',20)}<input type="search" id="query" value="${esc(keyword)}" placeholder="输入题干、代码或知识点" autocomplete="off"></label>`:''}
- <div class="filters">${['',...types].map((t,i)=>btn('filter:'+i,t?label(t):'全部',t===filterType?'active':'')).join('')}</div><div id="found">${found()}</div></main>`;
+ `<main>${search?`<label class="searchbox">${icon('search',20)}<input type="search" id="query" value="${esc(keyword)}" placeholder="${lang==='eg'?'输入题干、选项或考点':'输入题干、代码或知识点'}" autocomplete="off"></label>`:''}
+ <div class="filters">${(lang==='eg'?['','单选']:['',...types]).map((t,i)=>btn('filter:'+i,t?label(t):'全部',t===filterType?'active':'')).join('')}</div><div id="found">${found()}</div></main>`;
 }
 function matched(){
  const term=keyword.toLowerCase().trim();
@@ -353,6 +360,7 @@ function codeBlock(source){
  return `<pre class="code" tabindex="0">${text}</pre>`;
 }
 function stemText(q){
+ if(q.lang==='eg')return `<div class="stem">${esc(q.stem)}</div>${q.drawing?'<div class="g-question">'+q.drawing+'</div>':''}`;
  if(q.template)return `<div class="stem">${esc(q.prompt)}</div>`;
  const lines=q.stem.split('\n');
  const i=lines.findIndex((l,i)=>i>0&&/^\s*(?:#\s*include|(?:int |void |float )?main\s*\(|(?:int|char|double|float|long)\s+\w|def\s|>>>|for\s|print\s*\(|\w+\s*=\s*[^=])/.test(l));
@@ -384,6 +392,7 @@ function feedback(q,a){
  <h4>参考答案</h4>${reference(q)}
  ${manual?`<p class="note">${q.type==='程序设计'?'请核对算法、输入输出和边界条件，再选择结果。':'如有等价写法，可以手动更正结果。'}</p><div class="pair">${btn('grade:0','加入错题',a.ok===false?'errorBtn':'soft')}${btn('grade:1','我答对了',a.ok?'okBtn':'soft')}</div>`:''}
  <h4>题目解析</h4><div class="analysis">${esc(q.analysis)}</div>
+ ${q.lesson?btn('eg:guide:'+q.lesson,icon('review',18)+'回看讲义 · 第 '+q.lesson+' 页'+icon('next',16),'link'):''}
  ${q.originalAnalysis?`<details class="original"><summary>核对原题库答案与解析</summary><h4>原答案</h4>${codeBlock(q.answer)}<div class="analysis">${esc(q.originalAnalysis)}</div></details>`:''}
  <div class="tags">${q.tags.map(x=>'<span>'+esc(x)+'</span>').join('')}</div></section>`;
 }
@@ -454,10 +463,10 @@ async function run(){
  output.scrollIntoView({block:'nearest',behavior:scrollBehavior()});
 }
 function settingBody(){
- return `<h4>答题字号</h4>${segments(['小','标准','大','特大'],pref.size,'size')}
- <p class="preview">示例　程序的输出结果是（　）。</p><h4>外观</h4>
+ return `<h4>${lang==='eg'?'讲义和答题字号':'答题字号'}</h4>${segments(['小','标准','大','特大'],pref.size,'size')}
+ <p class="preview">示例　${lang==='eg'?'主视图和俯视图长对正。':'程序的输出结果是（　）。'}</p><h4>外观</h4>
  ${segments(['跟随系统','浅色','深色'],['auto','light','dark'].indexOf(pref.theme),'theme')}
- <h4>题目代码</h4>${segments(['自动换行','左右滑动'],pref.wrap?0:1,'wrap')}
+ ${lang==='eg'?'':`<h4>题目代码</h4>${segments(['自动换行','左右滑动'],pref.wrap?0:1,'wrap')}`}
  <h4>专注模式</h4>${segments(['关闭','开启'],pref.focus?1:0,'focusPref')}`;
 }
 let gridPage=0;
@@ -481,10 +490,10 @@ function sheet(id){
  switch(id){
  case 'goal':title=languages[lang]+' · 每日目标';body=study.settings(lang);break;
  case 'settings':title='显示设置';body=settingBody();break;
- case 'about':title='关于应用';body=`<p>HNUST 刷题 · 安卓个人练习版 1.4.0</p><p>题库来自 HNUST 仿真平台 1.2.5，共 ${papers.length} 份试卷、${questions.length} 条题目，保留各卷重复题。题库版本 ${esc(window.BANK.version)}。</p><p>答案和解析来自原资料，部分解析仅给出复习提示。程序设计题需自行核对。</p><p>本版完全离线，学习记录和笔记保存在本机。可在「我的」导出备份。后续版本请到 GitHub 的 HiltyQAQ/HNUST-Exam 下载。升级请直接覆盖安装，卸载或清除应用数据会丢失本机记录。</p><p>代码运行使用 JSCPP 和 MicroPython，不能保证与课堂编译器完全一致。</p>${btn('licenses','开源许可','link')}`;break;
+ case 'about':title='关于应用';body=`<p>HNUST 刷题 · 安卓个人练习版 1.5.0</p><p>C 语言和 Python 来自 HNUST 仿真平台 1.2.5，共 ${window.BANK.papers.length} 份试卷、${window.BANK.questions.length} 条题目，保留各卷重复题。题库版本 ${esc(window.BANK.version)}。</p><p>答案和解析来自原资料，部分解析仅给出复习提示。程序设计题需自行核对。</p><p>工程图学另含 ${graphicsBank.questions.length} 道原创练习、图解讲义、模拟卷与答案。仅供自测，分值与范围以课堂要求为准。</p><p>本版完全离线，学习记录和笔记保存在本机。可在「我的」导出备份。后续版本请到 GitHub 的 HiltyQAQ/HNUST-Exam 下载。升级请直接覆盖安装，卸载或清除应用数据会丢失本机记录。</p><p>代码运行使用 JSCPP 和 MicroPython，不能保证与课堂编译器完全一致。</p>${btn('licenses','开源许可','link')}`;break;
  case 'licenses':title='开源许可';body='<pre id="licenses">加载中…</pre>';break;
  case 'grid':title='答题卡';body=grid();break;
- case 'exam':title='模拟考试';body=`<p>从 ${languages[lang]} 题库随机抽取单选题和判断题，排除标记为仅供参考的题目。每题等分，满分 100 分。</p><h4>题数</h4>${segments(['10 题','20 题','50 题'],[10,20,50].indexOf(countChoice),'number')}<h4>考试时间</h4>${segments(['15 分钟','30 分钟','60 分钟'],[15,30,60].indexOf(minutes),'minutes')}<p class="note">离开试卷仍会计时，到时自动交卷。交卷后可看解析。</p>${btn('begin','开始考试','primary full')}`;break;
+ case 'exam':title='模拟考试';body=`<p>${lang==='eg'?'从七个专题随机抽取单选题。纸笔作图卷请在「图学资料」中打开。':`从 ${languages[lang]} 题库随机抽取单选题和判断题，排除标记为仅供参考的题目。`}每题等分，满分 100 分。</p><h4>题数</h4>${segments(examSizes().map(n=>n+' 题'),examSizes().indexOf(countChoice),'number')}<h4>考试时间</h4>${segments(['15 分钟','30 分钟','60 分钟'],[15,30,60].indexOf(minutes),'minutes')}<p class="note">离开试卷仍会计时，到时自动交卷。交卷后可看解析。</p>${btn('begin','开始考试','primary full')}`;break;
  case 'hand':{
  const n=session.ids.filter(id=>!(session.answers[id]||{}).ch).length;
  title='确认交卷？';body=`<p>${n?'还有 '+n+' 道题未答，将按错误计分。':'全部题目已作答。'}交卷后可查看成绩与解析。</p>`+ok('send','确认交卷');break}
@@ -537,7 +546,7 @@ const examRetry={};
 function tick(){
  if(backup.active())return;
  if(!document.hidden&&page==='main'&&(tab===0||tab===3)&&!modal&&study.day()!==shownDay)render(scrollY);
- for(const l of ['c','py']){
+ for(const l of Object.keys(languages)){
   const here=page==='quiz'&&session&&session.exam&&lang===l;
   const s=here?session:read('exam'+l,null);
   if(!s)continue;
@@ -566,7 +575,10 @@ function render(y=0){
  runToken++;
  notes.clear();
  if(page==='main')shownDay=study.day();
- if(page==='main')app.innerHTML=[home,library,lab,account][tab]();
+ if(page==='main'){
+  const tabs=lang==='eg'?[graphics.home,graphics.library,graphics.resources,account]:[home,library,lab,account];
+  app.innerHTML=tabs[tab]();
+ }
  if(page==='search'||page==='list')app.innerHTML=listPage();
  if(page==='quiz')app.innerHTML=quiz();
  if(page==='report')app.innerHTML=report();
@@ -590,6 +602,7 @@ window.addEventListener('scroll',()=>{
  }
 },{passive:true});
 window.appBack=()=>{
+ if(graphics.back())return true;
  if(backup.back())return true;
  if(notes.back())return true;
  if(modal){close();return true}
@@ -603,6 +616,7 @@ window.appBack=()=>{
  return false;
 };
 function handle(action){
+ if(action.startsWith('eg:')){graphics.handle(action);return}
  if(action.startsWith('backup:')){backup.handle(action);return}
  if(backup.active())return;
  if(action.startsWith('note:')){notes.handle(action);return}
@@ -643,7 +657,7 @@ function handle(action){
   applyPref();sheet('settings');break;
  case 'home':go();break;
  case 'tab':go(n);break;
- case 'lang':pref.lang=lang=value;labResult=null;save('pref',pref);render();break;
+ case 'lang':pref.lang=lang=value;labResult=null;if(!examSizes().includes(countChoice))countChoice=20;save('pref',pref);render();break;
  case 'seq':{
   const ids=asIds(subject().slice().sort((a,b)=>types.indexOf(a.type)-types.indexOf(b.type)));
   const pos=read('pos'+lang,null);
@@ -664,7 +678,7 @@ function handle(action){
  case 'topics':catalog=1;go(1);break;
  case 'catalog':catalog=n;render();break;
  case 'paper':{
- const p=(catalog?tagGroups():subjectPapers())[n];start(p.title,p.ids,p.id||'tag'+p.title);break}
+ const p=(catalog&&lang!=='eg'?tagGroups():subjectPapers())[n];start(p.title,p.ids,p.id||'tag'+p.title);break}
  case 'search':case 'list':
    close();if(page==='main')lastY=scrollY;page=act;group=value||'recent';keyword='';queryLimit=40;filterType='';render();
   if(act==='search')$('#query').focus();break;
@@ -702,7 +716,7 @@ function handle(action){
   const saved=read('exam'+lang,null);
   if(saved){session=saved;enterQuiz()}else sheet('exam');
   break}
- case 'number':countChoice=[10,20,50][n];sheet('exam');break;
+ case 'number':countChoice=examSizes()[n];sheet('exam');break;
  case 'minutes':minutes=[15,30,60][n];sheet('exam');break;
  case 'begin':beginExam();break;
  case 'send':finishExam(s,true);break;

@@ -1,7 +1,7 @@
 'use strict';
 // .hnust 是 UTF-8 分行文件。首行保存结构化记录，其后每条笔记及每张 JPEG 各占一行。
 // 末行校验所有行的顺序和内容。校验仅用于识别损坏，导入时还要逐字段检查类型和范围。
-function createBackup({btn,esc,byId,icon}){
+function createBackup({btn,esc,byId,icon,papers=window.BANK.papers}){
  const prefix='hnust.mobile.1.', MiB=1024*1024, maxFile=96*MiB, maxPhoto=8*MiB;
  const own=(obj,k)=>Object.prototype.hasOwnProperty.call(obj,k);
  const dict=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -9,17 +9,21 @@ function createBackup({btn,esc,byId,icon}){
  const timestamp=v=>integer(v,8640000000000000);
  const validDay=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
  const string=(v,n)=>typeof v==='string'&&v.length<=n;
- const language=v=>v==='c'||v==='py';
+ const courses=['c','py','eg'],maxExams=20;
+ const language=v=>courses.includes(v);
  const question=(id,lang)=>typeof id==='string'&&own(byId,id)&&(!lang||byId[id].lang===lang);
- const maxQuestions=Object.keys(byId).length;
- const knownCursors=new Set(['seq','random','list','today','review']);
- for(let i=0;i<6;i++)knownCursors.add('type'+i);
- for(const p of window.BANK.papers)knownCursors.add(p.id);
- for(const q of window.BANK.questions)for(const tag of q.tags)knownCursors.add('tag'+tag);
- const keys=new Set(['pref','results','stars','exams','daily']);
- for(const l of ['c','py']){
-  for(const k of ['lab','target','pos','last'])keys.add(k+l);
-  for(const name of knownCursors)keys.add('cursor:'+l+name);
+ // 由当前三科的实际题目、试卷和知识点建立白名单。工程图学没有代码实验室。
+ const knownCursors={},counts={};
+ const keys=new Set(['pref','results','stars','exams','daily','egGuide','labc','labpy']);
+ for(const l of courses){
+  const known=knownCursors[l]=new Set(['seq','random','list','today','review']);
+  for(let i=0;i<(l==='eg'?1:6);i++)known.add('type'+i);
+  for(const p of papers)if(p.lang===l)known.add(p.id);
+  const qs=Object.values(byId).filter(q=>q.lang===l);
+  counts[l]=qs.length;
+  for(const q of qs)for(const tag of q.tags)known.add('tag'+tag);
+  for(const k of ['target','pos','last'])keys.add(k+l);
+  for(const name of known)keys.add('cursor:'+l+name);
  }
  const acceptKey=k=>keys.has(k)||(k.startsWith('scratch:')&&question(k.slice(8)));
  const $=s=>root.querySelector(s);
@@ -55,13 +59,13 @@ function createBackup({btn,esc,byId,icon}){
   return a;
  }
  function ids(v,lang){
-  check(Array.isArray(v)&&integer(v.length,maxQuestions,1)&&new Set(v).size===v.length&&v.every(id=>question(id,lang)));
+  check(Array.isArray(v)&&integer(v.length,counts[lang],1)&&new Set(v).size===v.length&&v.every(id=>question(id,lang)));
   return v;
  }
  function exam(v){
   check(dict(v)&&language(v.lang)&&timestamp(v.start)&&timestamp(v.end)&&v.end>=v.start&&dict(v.answers));
   const list=ids(v.ids,v.lang),answers={};let right=0;
-  check([10,20,50].includes(list.length));
+  check((v.lang==='eg'?[10,20,35]:[10,20,50]).includes(list.length));
   for(const id of list){
    const q=byId[id],a=v.answers[id];
    check(q.options.length&&dict(a)&&(!own(a,'ch')||typeof a.ch==='string'&&'ABCD'.slice(0,q.options.length).split('').includes(a.ch)));
@@ -80,6 +84,7 @@ function createBackup({btn,esc,byId,icon}){
  }
  function clean(k,v){
   check(acceptKey(k));
+  if(k==='egGuide'){check(integer(v,63,1));return v}
   if(k==='results')return plainMap(v,result);
   if(k==='stars')return plainMap(v,t=>{check(timestamp(t));return t});
   if(k==='daily')return daily(v);
@@ -90,24 +95,28 @@ function createBackup({btn,esc,byId,icon}){
    return clean;
   }
   if(k==='exams'){
-   check(Array.isArray(v)&&v.length<=40);
+   check(Array.isArray(v)&&v.length<=courses.length*maxExams);
    const list=v.map(exam);
-   for(const lang of ['c','py'])check(list.filter(x=>x.lang===lang).length<=20);
+   for(const lang of courses)check(list.filter(x=>x.lang===lang).length<=maxExams);
    return list;
   }
-  if(k.startsWith('target')){check([5,10,20,30,50].includes(v));return v}
-  if(k.startsWith('cursor:')){check(integer(v,maxQuestions-1));return v}
+  if(k.startsWith('target')){check((k==='targeteg'?[5,10,20,30,35]:[5,10,20,30,50]).includes(v));return v}
+  if(k.startsWith('cursor:')){
+   const lang=courses.find(l=>k.startsWith('cursor:'+l));
+   check(integer(v,counts[lang]-1));return v;
+  }
   if(k.startsWith('scratch:'))return draft(v,k.slice(8));
   check(dict(v));
   if(k.startsWith('lab')){
    check(string(v.code,65536)&&string(v.stdin,65536));return {code:v.code,stdin:v.stdin};
   }
   if(k.startsWith('pos')){
-   check(question(v.id,k.slice(3))&&integer(v.i,maxQuestions-1));return {id:v.id,i:v.i};
+   const lang=k.slice(3);
+   check(question(v.id,lang)&&integer(v.i,counts[lang]-1));return {id:v.id,i:v.i};
   }
   // 只恢复已知练习入口、题号和游标。页面状态和模考会话不能由文件指定。
-  const list=ids(v.ids,k.slice(4));
-  check(knownCursors.has(v.key)&&integer(v.i,list.length-1)&&string(v.title,200)&&!/[<>\x00]/.test(v.title));
+  const lang=k.slice(4),list=ids(v.ids,lang);
+  check(knownCursors[lang].has(v.key)&&integer(v.i,list.length-1)&&string(v.title,200)&&!/[<>\x00]/.test(v.title));
   return {title:v.title,key:v.key,ids:list,i:v.i,answers:{},transient:v.transient===true};
  }
  function readLocal(){
@@ -241,7 +250,7 @@ function createBackup({btn,esc,byId,icon}){
    const rows=old.slice();
    for(const exam of v){
     const same=rows.filter(x=>x.lang===exam.lang);
-    if(same.length<20&&!same.some(x=>x.start===exam.start&&x.end===exam.end))rows.push(exam);
+    if(same.length<maxExams&&!same.some(x=>x.start===exam.start&&x.end===exam.end))rows.push(exam);
    }
    return rows.length===old.length?old:rows.sort((a,b)=>b.end-a.end);
   }
@@ -385,7 +394,7 @@ function createBackup({btn,esc,byId,icon}){
   show('home','备份与恢复',
    (message?'<p role="status" class="'+(error?'backupError':'backupSuccess')+'">'+esc(message)+'</p>':'')+
    '<p>把学习记录存成一个 <b>.hnust</b> 文件，换手机时可从文件恢复。</p>'+
-   '<div class="backupInfo"><b>包含两门科目</b><p>错题、收藏、进度、复习计划、每日目标、已交卷模考、图文笔记、草稿、实验室代码和显示设置。</p></div>'+
+   '<div class="backupInfo"><b>C 语言、Python、工程图学</b><p>包含三科的错题、收藏、进度、复习计划、每日目标、已交卷模考、图文笔记，以及工程图学教程阅读页码、编程草稿、实验室代码和显示设置。</p></div>'+
    '<p>不含未交卷模考和旧版联网数据。文件未加密，请勿发给他人。最大 96 MiB。</p>'+
    btn('backup:export','导出到文件','primary')+btn('backup:import','选择备份文件','soft')+
    '<input type="file" hidden id="backupFile">');

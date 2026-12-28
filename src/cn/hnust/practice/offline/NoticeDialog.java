@@ -142,7 +142,7 @@ final class NoticeDialog extends Dialog {
         content.addView(text, MATCH_PARENT, WRAP_CONTENT);
         text.addView(label("使用声明", 25, heading, true));
         paragraph(text, "HNUST 刷题由个人维护，免费开源，不代表湖南科技大学或原仿真平台。");
-        paragraph(text, "你可以离线练习 C 语言和 Python，模拟考试、重做错题、记录图文笔记，也可以在手机上运行代码。");
+        paragraph(text, "你可以离线练习 C 语言、Python 和工程图学，模拟考试、重做错题、记录图文笔记，也可以在手机上运行代码。");
 
         LinearLayout privacy = vertical();
         privacy.setPadding(dp(16), dp(14), dp(16), dp(16));
@@ -155,7 +155,7 @@ final class NoticeDialog extends Dialog {
         paragraph(privacy, "卸载应用或清除应用数据会删除本机记录。更新时请保留原应用，直接覆盖安装。");
 
         section(text, "题库与许可");
-        paragraph(text, "题库整理自 HNUST 仿真平台 1.2.5 的公开学习资料。答案、解析和判题结果仅供复习参考。");
+        paragraph(text, "C 语言和 Python 题库整理自 HNUST 仿真平台 1.2.5 的公开学习资料。工程图学讲义、练习和模拟卷为自编学习材料。答案、解析和判题结果仅供复习参考。");
         paragraph(text, "MIT 许可仅适用于本项目的原创代码。题目、配图、模板和原解析的权利归各自权利人所有。JSCPP、MicroPython 等第三方组件沿用各自许可。");
         section(text, "项目与反馈");
         paragraph(text, "长按复制网址，可在浏览器中查看 GitHub 源码或通过 Issues 反馈问题。");

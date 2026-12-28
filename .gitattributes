@@ -8,6 +8,7 @@
 *.webp binary
 *.wasm binary
 *.apk binary
+*.pdf binary
 *.zip binary
 # 保留随包发布的题库和运行时文件的原始字节。
 web/bank.js -text whitespace=cr-at-eol

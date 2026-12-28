@@ -89,7 +89,8 @@ final class BackupExport {
         }, "ready");
     }
 
-    private static boolean document(Context context, Uri uri) {
+    // 备份导出、导入和固定课件导出共用相同的系统文档校验。
+    static boolean document(Context context, Uri uri) {
         return uri != null && "content".equals(uri.getScheme()) && uri.getAuthority() != null
                 && !uri.getAuthority().equals(context.getPackageName())
                 && !uri.getAuthority().startsWith(context.getPackageName() + ".")
